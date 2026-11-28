@@ -25,9 +25,14 @@ Notes:
 
 **MIDI alone is enough.** Every view and mode works with it. MusicXML is better when you have it, because left and right hand always come out as separate tracks. Some MIDI files put both hands on one track, and then you can't practise one hand alone.
 
-### 📚 Library
+### Library
 
-- **My songs:** every song you open is saved in the browser on that device, so you can reopen it from the Library. Tap 🗑 to remove one. These songs are not shared with other devices.
+- **My songs:** every song you open is saved in the browser on that device, so you can reopen it from the Library. Tap **Delete** to remove one. These songs are not shared with other devices.
+- **Book:** for working through a method book you own, page by page. Convert the pages yourself (for example with Audiveris), then tap **Add pages…** and select all the files at once.
+  - Files named `page 034.mxl`, or `page 034.mvt2.mxl` for a page's second piece, are listed in page order. Other names are listed after them.
+  - You **pass** a piece by playing it from the start in **Play along**, at 100% speed, with every track ticked, and getting at least 90% right. Each piece shows your best score.
+  - **Next piece** opens the first piece you haven't passed yet. Give the book a title in the **Title** box.
+  - Like My songs, the book stays in this browser on this device only. Never upload a copyrighted book's pages to `songs/`.
 - **PianoPath songs:** files in this repo's [`songs/`](songs) folder. They show up on every device. To add one, go to the folder on GitHub, choose **Add file → Upload files**, then commit. The repo is public, so only upload songs you're allowed to share, such as public-domain pieces or your own arrangements.
 
 ## Practising
@@ -39,7 +44,7 @@ Notes:
 - **Play along:** the song keeps going.
 - **Listen:** the app plays the whole song, including your parts, so you can hear how it should sound before you practise.
 - **Speed:** slow a song down to learn it, then speed it back up.
-- **🔁 Loop:** tap it at the start of a hard part, then again at its end. The app jumps back to the start each time it reaches the end. Tap it a third time to stop looping.
+- **Loop:** tap it at the start of a hard part, then again at its end. The app jumps back to the start each time it reaches the end. Tap it a third time to stop looping.
 - **Score:** while you play, the bar under the buttons counts the right notes, the missed ones and the wrong keys. In **Play along** a key counts as right up to 0.2 seconds early or late, and the score also shows how early or late you are on average. When the song ends, or at the end of each loop, the result stays next to it as **Last run**. Jumping in the song starts a new run.
 - **Sound from:** choose your piano to hear the app's parts on the piano itself instead of the browser. The app picks your piano automatically when it connects. Notes are played as loud or soft as the MIDI file says.
 - **Metronome:** tick it to hear a click on every beat, with the first beat of each bar higher. Every song starts with a one-bar count-in.

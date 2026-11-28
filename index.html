@@ -12,10 +12,10 @@
     <label class="btn">Open song…
       <input id="file" type="file" accept=".mid,.midi,.musicxml,.xml,.mxl" hidden>
     </label>
-    <button id="libraryBtn">📚 Library</button>
-    <button id="play" disabled aria-label="Play">▶ Play</button>
-    <button id="restart" disabled aria-label="Restart">⏮</button>
-    <button id="loop" disabled title="Tap at the start of a hard part, then at its end, to repeat it">🔁 Loop</button>
+    <button id="libraryBtn">Library</button>
+    <button id="play" disabled>Play</button>
+    <button id="restart" disabled>Restart</button>
+    <button id="loop" disabled title="Tap at the start of a hard part, then at its end, to repeat it">Loop</button>
     <label>View
       <select id="view">
         <option value="fall">Falling notes</option>
@@ -34,7 +34,7 @@
     <label>Sound from <select id="out"><option value="">Browser</option></select></label>
     <label><input id="metro" type="checkbox"> Metronome</label>
     <span id="midiStatus" role="status"></span>
-    <button id="update" hidden>🔄 Update available – tap to refresh</button>
+    <button id="update" hidden>Update available – tap to refresh</button>
   </header>
 
   <div id="bar">
@@ -48,9 +48,17 @@
   <canvas id="stage"></canvas>
 
   <dialog id="library" aria-labelledby="libTitle">
-    <h2 id="libTitle">📚 Library</h2>
+    <h2 id="libTitle">Library</h2>
     <h3>My songs <small>Every song you open is saved here, on this device only.</small></h3>
     <ul id="mySongs"></ul>
+    <h3>Book <small>Pages you converted from your own book, on this device only. A piece is passed with 90% right in Play along, at 100% speed, played from the start with every track on.</small></h3>
+    <div class="row">
+      <label>Title <input id="bookTitle" maxlength="60"></label>
+      <label class="btn">Add pages…<input id="bookFiles" type="file" multiple accept=".mxl,.musicxml,.xml,.mid,.midi" hidden></label>
+      <button id="bookNext">Next piece</button>
+      <span id="bookProgress"></span>
+    </div>
+    <ul id="bookList"></ul>
     <h3>PianoPath songs <small>From the <code>songs</code> folder on GitHub, on every device.</small></h3>
     <ul id="repoSongs"></ul>
     <form method="dialog"><button>Close</button></form>

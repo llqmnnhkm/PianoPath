@@ -169,7 +169,7 @@ function frame(now) {
       if (c.time < 0 || $('metro').checked) click(c.accent); // the count-in always clicks
     }
     if (mode !== 'listen') settle(run, clock - WIN * speed);
-    if (clock > end + 1) { finishRun(); setPlaying(false); }
+    if (clock > end + 1) { finishRun(true); setPlaying(false); }
     if (!scrubbing) $('seek').value = clock;
   }
   if (song) showScore();
@@ -182,6 +182,7 @@ function seek(t) {
   clock = Math.max(-leadIn, Math.min(t, end));
   stepIdx = at(steps, clock); soundIdx = at(song.notes, clock); clickIdx = at(song.clicks, clock); pressed.clear();
   run = newRun(mine, clock); // every jump starts a new practice run
+  run.whole = clock <= (mine[0]?.time ?? 0); // started before the first note
   $('seek').value = clock;
   silence();
 }
@@ -204,7 +205,7 @@ function setPlaying(on) {
     audio ??= new AudioContext(); audio.resume(); // browsers only allow audio after a click
     if (clock >= end) seek(-leadIn);
   } else if (clock <= end) silence(); // the auto-stop after the song end lets the last pedalled chord ring out
-  $('play').textContent = playing ? '⏸ Pause' : '▶ Play';
+  $('play').textContent = playing ? 'Pause' : 'Play';
 }
 
 // ---------- score ----------
@@ -220,14 +221,19 @@ function judge(m) {
 }
 const timing = r => r.offN ? ` · ${Math.round(Math.abs(r.off / r.offN) * 1000)} ms ${r.off > 0 ? 'late' : 'early'} on average` : '';
 function showScore() {
-  const text = $('mode').value === 'listen' || !(run.due || run.wrong) ? '' : `✓ ${run.ok}/${run.due} right · ✗ ${run.wrong} wrong${timing(run)}`;
+  const text = $('mode').value === 'listen' || !(run.due || run.wrong) ? '' : `${run.ok}/${run.due} right · ${run.wrong} wrong${timing(run)}`;
   if ($('score').textContent !== text) $('score').textContent = text;
 }
 // End of one run (song end or one loop pass): keep its result next to the live score.
-function finishRun() {
+// A whole book piece played in Play along at full speed with every track on also counts toward the book.
+function finishRun(atEnd) {
   if ($('mode').value === 'listen') return;
   settle(run, loop.b ?? clock);
-  if (run.due) $('lastScore').textContent = `Last run: ${Math.round(100 * run.ok / run.due)}% right · ${run.wrong} wrong${timing(run)}`;
+  if (!run.due) return;
+  const pct = Math.round(100 * run.ok / run.due);
+  const counts = bookPiece && atEnd && run.whole && $('mode').value === 'flow' && +$('speed').value >= 1 && enabled.size === song.tracks.length;
+  $('lastScore').textContent = `Last run: ${pct}% right · ${run.wrong} wrong${timing(run)}${counts && pct >= PASS ? ' · Passed!' : ''}`;
+  if (counts) saveBest(bookPiece, pct);
 }
 
 // ---------- sound: the piano's own speakers (Web MIDI out) or the browser ----------
@@ -297,12 +303,12 @@ async function load(name, buffer) {
 // ---------- library ----------
 // My songs: files the user opened, kept in this browser's IndexedDB.
 const db = new Promise((ok, fail) => {
-  const r = indexedDB.open('pianopath', 1);
-  r.onupgradeneeded = () => r.result.createObjectStore('songs', { keyPath: 'name' });
+  const r = indexedDB.open('pianopath', 2); // v2 adds the book store
+  r.onupgradeneeded = () => { for (const s of ['songs', 'book']) if (!r.result.objectStoreNames.contains(s)) r.result.createObjectStore(s, { keyPath: 'name' }); };
   r.onsuccess = () => ok(r.result); r.onerror = () => fail(r.error);
 });
-async function songStore(mode, fn) { // run one request on the songs store
-  const req = fn((await db).transaction('songs', mode).objectStore('songs'));
+async function songStore(mode, fn, store = 'songs') { // run one request on a store
+  const req = fn((await db).transaction(store, mode).objectStore(store));
   return new Promise((ok, fail) => { req.onsuccess = () => ok(req.result); req.onerror = () => fail(req.error); });
 }
 async function openFile(file) {
@@ -318,14 +324,14 @@ async function openFile(file) {
 const REPO_SONGS = 'https://api.github.com/repos/llqmnnhkm/PianoPath/contents/songs';
 const SONG_FILE = /\.(mid|midi|musicxml|xml|mxl)$/i;
 
-function songRow(name, open, remove) {
+function songRow(name, open, remove, label = name.replace(SONG_FILE, '')) {
   const li = document.createElement('li'), btn = document.createElement('button');
-  btn.textContent = '🎵 ' + name.replace(SONG_FILE, ''); // text, not HTML: names come from files
+  btn.textContent = label; // text, not HTML: names come from files
   btn.onclick = async () => { $('library').close(); await open(); };
   li.append(btn);
   if (remove) {
     const del = document.createElement('button');
-    del.textContent = '🗑'; del.setAttribute('aria-label', `Delete ${name}`);
+    del.textContent = 'Delete'; del.setAttribute('aria-label', `Delete ${name}`);
     del.onclick = remove;
     li.append(del);
   }
@@ -341,6 +347,7 @@ async function showLibrary() {
     showLibrary();
   })));
   if (!mine.length) $('mySongs').append(note('Nothing yet. Use "Open song…" or drag a file onto the page.'));
+  await showBook();
   if (!$('library').open) $('library').showModal();
 
   $('repoSongs').replaceChildren(note('Loading…'));
@@ -355,10 +362,59 @@ async function showLibrary() {
   }
 }
 
+// ---------- book ----------
+// Pieces converted from the user's own method book, kept on this device only, listed in page order.
+// Files named like Audiveris exports them: "page 034.mxl", or "page 034.mvt2.mxl" for a page's second piece.
+const PASS = 90; // % right in Play along, at full speed, whole piece, every track on
+let bookPiece = null; // name of the book piece that is open, if any
+const pageOf = name => { const m = /page\s*0*(\d+)(?:\.mvt(\d+))?/i.exec(name); return m ? [+m[1], +(m[2] || 1)] : [Infinity, 0]; };
+const pieceLabel = name => { const [p, k] = pageOf(name); return p === Infinity ? name.replace(SONG_FILE, '') : `Page ${p}${k > 1 ? ` · piece ${k}` : ''}`; };
+async function bookPieces() {
+  const all = await songStore('readonly', s => s.getAll(), 'book').catch(() => []);
+  return all.sort((a, b) => { const [p, k] = pageOf(a.name), [q, l] = pageOf(b.name); return p - q || k - l || a.name.localeCompare(b.name); });
+}
+async function openBookPiece(e) {
+  if (!await load(e.name, e.buffer)) return;
+  bookPiece = e.name;
+  $('title').textContent = `${$('bookTitle').value} – ${pieceLabel(e.name)}`;
+}
+async function showBook() {
+  const pieces = await bookPieces(), passed = pieces.filter(e => e.best >= PASS).length;
+  $('bookProgress').textContent = pieces.length ? `${passed} of ${pieces.length} passed` : '';
+  $('bookList').replaceChildren(...pieces.map(e => songRow(e.name, () => openBookPiece(e), async () => {
+    if (!confirm(`Remove ${pieceLabel(e.name)} from the book?`)) return;
+    await songStore('readwrite', s => s.delete(e.name), 'book');
+    showBook();
+  }, `${pieceLabel(e.name)}${e.best === undefined ? '' : e.best >= PASS ? ` – passed (${e.best}%)` : ` – best ${e.best}%`}`)));
+  if (!pieces.length) $('bookList').append(note('No pages yet. Use "Add pages…" and pick the files you converted (you can select many at once).'));
+}
+// A finished run of a book piece: keep the best score.
+async function saveBest(name, pct) {
+  const e = await songStore('readonly', s => s.get(name), 'book');
+  if (e && pct > (e.best ?? -1)) { e.best = pct; await songStore('readwrite', s => s.put(e), 'book'); }
+}
+$('bookTitle').value = localStorage.getItem('bookTitle') || 'My book';
+$('bookTitle').onchange = e => localStorage.setItem('bookTitle', e.target.value.trim() || 'My book');
+$('bookFiles').onchange = async e => {
+  const files = [...e.target.files].filter(f => SONG_FILE.test(f.name)); e.target.value = '';
+  navigator.storage?.persist?.();
+  // shortcut: a re-added page replaces the old one and its best score; keep scores if re-converting pages becomes common
+  for (const f of files) {
+    const buffer = await f.arrayBuffer();
+    await songStore('readwrite', s => s.put({ name: f.name, buffer }), 'book').catch(err => alert(`Could not add ${f.name}: ${err.message}`));
+  }
+  showBook();
+};
+$('bookNext').onclick = async () => {
+  const next = (await bookPieces()).find(e => !(e.best >= PASS));
+  if (!next) return alert('Every piece in the book is passed. Well done!');
+  $('library').close(); openBookPiece(next);
+};
+
 function setSong(name, s) {
   s.notes = s.notes.filter(n => n.midi >= LOW && n.midi <= HIGH);
   if (!s.notes.length) throw new Error('no piano notes found in this file');
-  song = s;
+  song = s; bookPiece = null; // openBookPiece sets it again after loading
   end = s.notes.reduce((e, n) => Math.max(e, n.time + n.duration), 0);
   // metronome clicks: one bar of count-in before 0, then every beat; the lead-in is long enough for that bar
   const bar = s.bar || 4, beat = s.beat?.(1) > s.beat?.(0) ? s.beat : i => i * 0.5, d = beat(1) - beat(0);
@@ -396,7 +452,7 @@ function noteOff(m) { held.delete(m); }
 
 async function connectMidi() {
   const status = $('midiStatus');
-  if (!navigator.requestMIDIAccess) { status.textContent = '⚠ This browser has no Web MIDI. Use Chrome or Edge.'; return; }
+  if (!navigator.requestMIDIAccess) { status.textContent = 'This browser has no Web MIDI. Use Chrome or Edge.'; return; }
   try {
     const access = midiAccess = await navigator.requestMIDIAccess();
     const wire = () => { // re-run on plug/unplug so a piano connected later still works
@@ -419,7 +475,7 @@ async function connectMidi() {
     access.onstatechange = wire;
     wire();
   } catch {
-    status.textContent = '⚠ MIDI access was blocked. Allow it in the address bar.';
+    status.textContent = 'MIDI access was blocked. Allow it in the address bar.';
   }
 }
 
@@ -443,8 +499,8 @@ $('restart').onclick = () => seek(-leadIn);
 // Loop: first tap marks the start (A), second tap the end (B) and jumps back to A, third tap clears it.
 const mmss = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 function showLoop() {
-  $('loop').textContent = loop.b !== undefined ? `🔁 ${mmss(loop.a)}–${mmss(loop.b)} ✕`
-    : loop.a !== undefined ? `🔁 From ${mmss(loop.a)}… tap at the end` : '🔁 Loop';
+  $('loop').textContent = loop.b !== undefined ? `Loop ${mmss(loop.a)}–${mmss(loop.b)} · tap to stop`
+    : loop.a !== undefined ? `Loop from ${mmss(loop.a)}… tap at the end` : 'Loop';
 }
 $('loop').onclick = e => {
   if (loop.b !== undefined) loop = {};
