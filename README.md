@@ -28,6 +28,8 @@ Notes:
 ## Practising
 
 - **You play:** tick the tracks you want to play, for example only the right hand. With **App plays other parts** on, the app plays the unticked parts for you.
+- **View → Sheet music:** notes scroll along a grand staff (treble and bass) to the red play line, to practise reading music. Each note has a bar showing how long to hold it, and black keys show as ♯. **View → Falling notes** drops bars onto the keys instead. Both views work with every mode.
+- **Updates:** when a new version is published, an **Update available** button appears. Tap it to refresh. There's no need to close the app.
 - **Wait for me:** the notes stop at the red line until you press every key of that chord.
 - **Play along:** the song keeps going.
 - **Speed:** slow a song down to learn it, then speed it back up.
@@ -50,3 +52,4 @@ The parser test is at http://localhost:8000/test/test.html and should show three
 
 - MusicXML uses one tempo for the whole piece. Repeats are played only once.
 - MIDI drum tracks are ignored.
+- The sheet view places notes by pitch and time. It is not fully engraved notation: no beams, rests or key signatures.

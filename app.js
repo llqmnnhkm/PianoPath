@@ -28,27 +28,59 @@ function layout() {
   for (const m of MIDIS) keys[m] = isBlack(m) ? { x: wi * ww - ww * 0.3, w: ww * 0.6, black: true } : { x: wi++ * ww, w: ww };
 }
 
+// Falling view: bars drop onto their key.
+function drawBar(n, color, mine) {
+  const pps = kbTop / LOOKAHEAD, k = keys[n.midi], y = kbTop - (n.time - clock) * pps, h = Math.max(n.duration * pps, 4);
+  ctx.fillStyle = color;
+  ctx.beginPath(); ctx.roundRect(k.x + 1, y - h, k.w - 2, h, 4); ctx.fill();
+  if (mine && k.w > 12 && h > 16) { ctx.fillStyle = '#0f1115'; ctx.fillText(NAMES[n.midi % 12], k.x + k.w / 2, y - 3); }
+}
+
+// Sheet view: noteheads scroll right-to-left over a grand staff toward the play line.
+// shortcut: notes are placed by pitch and time only (no beams, rests, key signature; black keys shown as ♯); upgrade to OpenSheetMusicDisplay for engraved notation
+const PLAY_X = 110, LETTER = [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6]; // C C# D D# E F F# G G# A A# B -> staff letter
+const gap = () => kbTop / 24; // space between staff lines
+const yOf = d => kbTop / 2 - (d - 28) * gap() / 2; // d = diatonic step, 28 = middle C
+function drawStaff() {
+  ctx.fillStyle = '#52525b';
+  for (const d of [18, 20, 22, 24, 26, 30, 32, 34, 36, 38]) ctx.fillRect(20, yOf(d), W - 20, 1); // bass G2–A3, treble E4–F5
+  ctx.fillStyle = '#a1a1aa'; ctx.textBaseline = 'middle';
+  ctx.font = `${gap() * 4}px serif`; ctx.fillText('𝄞', 50, yOf(33));
+  ctx.font = `${gap() * 2.6}px serif`; ctx.fillText('𝄢', 50, yOf(23.5));
+}
+function drawSheetNote(n, color) {
+  const g = gap(), d = (Math.floor(n.midi / 12) - 1) * 7 + LETTER[n.midi % 12], y = yOf(d);
+  const x = PLAY_X + (n.time - clock) * (W - PLAY_X) / LOOKAHEAD;
+  ctx.fillStyle = '#71717a'; // ledger lines above/below the staves and for middle C
+  for (let l = 40; l <= d; l += 2) ctx.fillRect(x - g, yOf(l), g * 2, 1);
+  for (let l = 16; l >= d; l -= 2) ctx.fillRect(x - g, yOf(l), g * 2, 1);
+  if (d === 28) ctx.fillRect(x - g, y, g * 2, 1);
+  ctx.fillStyle = color;
+  ctx.fillRect(x, y - g * 0.12, Math.max(0, n.duration * (W - PLAY_X) / LOOKAHEAD - g * 1.5), g * 0.24); // how long to hold; gap keeps repeated notes apart
+  ctx.beginPath(); ctx.ellipse(x, y, g * 0.62, g * 0.45, -0.35, 0, 7); ctx.fill();
+  if (isBlack(n.midi)) { ctx.font = `${g * 1.3}px serif`; ctx.fillText('♯', x - g * 1.3, y); }
+}
+
 function draw() {
   ctx.clearRect(0, 0, W, H);
-  const pps = kbTop / LOOKAHEAD, active = new Map(); // midi -> color of keys you should be holding now
-  ctx.font = '600 11px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
-
+  const sheet = $('view').value === 'sheet', active = new Map(); // midi -> color of keys you should be holding now
   ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, kbTop); ctx.clip();
   ctx.fillStyle = '#1c2029';
-  for (let m = 24; m <= HIGH; m += 12) ctx.fillRect(keys[m].x, 0, 1, kbTop); // octave guides at each C
+  if (sheet) drawStaff();
+  else for (let m = 24; m <= HIGH; m += 12) ctx.fillRect(keys[m].x, 0, 1, kbTop); // octave guides at each C
+  ctx.font = '600 11px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = sheet ? 'middle' : 'bottom';
   for (const n of song?.notes || []) {
     if (n.time > clock + LOOKAHEAD) break;
     if (n.time + n.duration < clock) continue;
-    const k = keys[n.midi], y = kbTop - (n.time - clock) * pps, h = Math.max(n.duration * pps, 4);
     const mine = enabled.has(n.track), color = COLORS[n.track % COLORS.length];
     if (mine && n.time <= clock + 0.001) active.set(n.midi, color);
     ctx.globalAlpha = mine ? 1 : 0.3;
-    ctx.fillStyle = color;
-    ctx.beginPath(); ctx.roundRect(k.x + 1, y - h, k.w - 2, h, 4); ctx.fill();
-    if (mine && k.w > 12 && h > 16) { ctx.fillStyle = '#0f1115'; ctx.fillText(NAMES[n.midi % 12], k.x + k.w / 2, y - 3); }
+    (sheet ? drawSheetNote : drawBar)(n, color, mine);
   }
   ctx.restore();
-  ctx.fillStyle = '#ef4444'; ctx.fillRect(0, kbTop - 2, W, 2); // hit line
+  ctx.fillStyle = '#ef4444'; // play line
+  if (sheet) ctx.fillRect(PLAY_X - 1, 0, 2, kbTop); else ctx.fillRect(0, kbTop - 2, W, 2);
+  ctx.font = '600 11px system-ui'; ctx.textBaseline = 'bottom';
 
   // held + expected = green, held but not expected = amber, expected = note color
   const fill = (m, base) => held.has(m) ? (active.has(m) ? '#22c55e' : '#f59e0b') : active.get(m) || base;
@@ -215,6 +247,20 @@ addEventListener('keydown', e => { if (e.code === 'Space' && e.target === docume
 addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', async e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) load(f.name, await f.arrayBuffer()); });
 addEventListener('resize', layout);
+
+// ---------- updates ----------
+// Compare the files this page runs with the server's copy. Fetching with cache:'reload' also refreshes the
+// browser cache, so the Update button's reload is guaranteed to get the new version.
+const FILES = ['index.html', 'app.js', 'musicxml.js', 'style.css'];
+const snapshot = cache => Promise.all(FILES.map(f => fetch(f, { cache }).then(r => r.text()))).then(t => t.join('\0'));
+const running = snapshot('force-cache');
+async function checkForUpdate() {
+  try { if (await snapshot('reload') !== await running) $('update').hidden = false; } catch { /* offline: try next time */ }
+}
+setInterval(checkForUpdate, 5 * 60 * 1000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkForUpdate(); });
+$('update').onclick = () => location.reload();
+$('view').onchange = e => e.target.blur(); // so Space goes back to play/pause
 
 layout();
 connectMidi();
