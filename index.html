@@ -12,7 +12,7 @@
     <label class="btn">Open song…
       <input id="file" type="file" accept=".mid,.midi,.musicxml,.xml,.mxl" hidden>
     </label>
-    <button id="demo">Demo song</button>
+    <button id="libraryBtn">📚 Library</button>
     <button id="play" disabled aria-label="Play">▶ Play</button>
     <button id="restart" disabled aria-label="Restart">⏮</button>
     <label>View
@@ -34,12 +34,21 @@
   </header>
 
   <div id="bar">
-    <span id="title">Open a MIDI or MusicXML file, or try the demo.</span>
+    <span id="title">Open a MIDI or MusicXML file, or pick one from the Library.</span>
     <span id="tracks"></span>
     <input id="seek" type="range" min="0" max="1" step="0.01" value="0" aria-label="Song position" disabled>
   </div>
 
   <canvas id="stage"></canvas>
+
+  <dialog id="library" aria-labelledby="libTitle">
+    <h2 id="libTitle">📚 Library</h2>
+    <h3>My songs <small>Every song you open is saved here, on this device only.</small></h3>
+    <ul id="mySongs"></ul>
+    <h3>PianoPath songs <small>From the <code>songs</code> folder on GitHub, on every device.</small></h3>
+    <ul id="repoSongs"></ul>
+    <form method="dialog"><button>Close</button></form>
+  </dialog>
 
   <script type="module" src="app.js"></script>
 </body>

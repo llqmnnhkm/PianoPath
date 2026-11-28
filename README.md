@@ -23,7 +23,12 @@ Notes:
 | Sheet music as MusicXML (`.musicxml`, `.xml`, `.mxl`) | Same as MIDI. Piano scores split into right-hand and left-hand tracks. |
 | Sheet music as a PDF or photo | Convert it first. Open the PDF in [MuseScore](https://musescore.org) (it has a free PDF import) or [Audiveris](https://github.com/Audiveris/audiveris). Then use **File → Export → MusicXML**. Check the notes, because automatic recognition makes mistakes. |
 
-**Demo song** loads a short Twinkle Twinkle Little Star.
+**MIDI alone is enough.** Every view and mode works with it. MusicXML is better when you have it, because left and right hand always come out as separate tracks. Some MIDI files put both hands on one track, and then you can't practise one hand alone.
+
+### 📚 Library
+
+- **My songs:** every song you open is saved in the browser on that device, so you can reopen it from the Library. Tap 🗑 to remove one. These songs are not shared with other devices.
+- **PianoPath songs:** files in this repo's [`songs/`](songs) folder. They show up on every device. To add one, go to the folder on GitHub, choose **Add file → Upload files**, then commit. The repo is public, so only upload songs you're allowed to share, such as public-domain pieces or your own arrangements.
 
 ## Practising
 

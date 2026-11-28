@@ -168,8 +168,70 @@ async function load(name, buffer) {
       if (doc.querySelector('parsererror')) throw new Error('not valid MusicXML');
       setSong(name, parseMusicXML(doc));
     } else throw new Error('use a .mid, .midi, .musicxml, .xml or .mxl file');
+    return true;
   } catch (e) {
     alert(`Could not open ${name}: ${e.message}`);
+  }
+}
+
+// ---------- library ----------
+// My songs: files the user opened, kept in this browser's IndexedDB.
+const db = new Promise((ok, fail) => {
+  const r = indexedDB.open('pianopath', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('songs', { keyPath: 'name' });
+  r.onsuccess = () => ok(r.result); r.onerror = () => fail(r.error);
+});
+async function songStore(mode, fn) { // run one request on the songs store
+  const req = fn((await db).transaction('songs', mode).objectStore('songs'));
+  return new Promise((ok, fail) => { req.onsuccess = () => ok(req.result); req.onerror = () => fail(req.error); });
+}
+async function openFile(file) {
+  const buffer = await file.arrayBuffer();
+  if (!await load(file.name, buffer)) return;
+  navigator.storage?.persist?.(); // ask the browser not to clear saved songs when space is low
+  songStore('readwrite', s => s.put({ name: file.name, buffer, added: Date.now() }))
+    .catch(e => alert(`Song opened but not saved to the library: ${e.message}`));
+}
+
+// PianoPath songs: whatever is in the repo's songs/ folder, listed through the GitHub API.
+// shortcut: repo name is fixed and the API allows 60 unauthenticated calls/hour per IP; switch to a songs/index.json if that's ever hit
+const REPO_SONGS = 'https://api.github.com/repos/llqmnnhkm/PianoPath/contents/songs';
+const SONG_FILE = /\.(mid|midi|musicxml|xml|mxl)$/i;
+
+function songRow(name, open, remove) {
+  const li = document.createElement('li'), btn = document.createElement('button');
+  btn.textContent = '🎵 ' + name.replace(SONG_FILE, ''); // text, not HTML: names come from files
+  btn.onclick = async () => { $('library').close(); await open(); };
+  li.append(btn);
+  if (remove) {
+    const del = document.createElement('button');
+    del.textContent = '🗑'; del.setAttribute('aria-label', `Delete ${name}`);
+    del.onclick = remove;
+    li.append(del);
+  }
+  return li;
+}
+const note = text => Object.assign(document.createElement('li'), { textContent: text });
+
+async function showLibrary() {
+  const mine = (await songStore('readonly', s => s.getAll()).catch(() => [])).sort((a, b) => b.added - a.added);
+  $('mySongs').replaceChildren(...mine.map(s => songRow(s.name, () => load(s.name, s.buffer), async () => {
+    if (!confirm(`Delete "${s.name}" from this device?`)) return;
+    await songStore('readwrite', st => st.delete(s.name));
+    showLibrary();
+  })));
+  if (!mine.length) $('mySongs').append(note('Nothing yet. Use "Open song…" or drag a file onto the page.'));
+  if (!$('library').open) $('library').showModal();
+
+  $('repoSongs').replaceChildren(note('Loading…'));
+  try {
+    const res = await fetch(REPO_SONGS);
+    if (!res.ok) throw new Error();
+    const files = (await res.json()).filter(f => SONG_FILE.test(f.name));
+    $('repoSongs').replaceChildren(...files.map(f => songRow(f.name, async () => load(f.name, await (await fetch(f.download_url)).arrayBuffer()))));
+    if (!files.length) $('repoSongs').replaceChildren(note('No songs in the folder yet.'));
+  } catch {
+    $('repoSongs').replaceChildren(note('Could not reach GitHub. Check your internet and try again.'));
   }
 }
 
@@ -235,8 +297,8 @@ canvas.addEventListener('pointerdown', e => {
 addEventListener('pointerup', () => { scrubbing = false; if (mouseKey !== null) noteOff(mouseKey); mouseKey = null; });
 
 // ---------- controls ----------
-$('file').onchange = async e => { const f = e.target.files[0]; if (f) load(f.name, await f.arrayBuffer()); e.target.value = ''; };
-$('demo').onclick = async () => load('Twinkle Twinkle Little Star.musicxml', await (await fetch('songs/twinkle.musicxml')).arrayBuffer());
+$('file').onchange = e => { const f = e.target.files[0]; if (f) openFile(f); e.target.value = ''; };
+$('libraryBtn').onclick = showLibrary;
 $('play').onclick = () => setPlaying(!playing);
 $('restart').onclick = () => seek(-LEAD_IN);
 $('mode').onchange = () => song && seek(clock);
@@ -245,7 +307,7 @@ $('seek').addEventListener('pointerdown', () => { scrubbing = true; });
 $('seek').oninput = e => seek(+e.target.value);
 addEventListener('keydown', e => { if (e.code === 'Space' && e.target === document.body) { e.preventDefault(); setPlaying(!playing); } });
 addEventListener('dragover', e => e.preventDefault());
-addEventListener('drop', async e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) load(f.name, await f.arrayBuffer()); });
+addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) openFile(f); });
 addEventListener('resize', layout);
 
 // ---------- updates ----------
