@@ -1,0 +1,28 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>PianoPath parser test</title>
+<!-- Serve the repo (python -m http.server) and open /test/test.html. Covers chords, rests, grace, ties, backup/forward, divisions change, staves, .mxl. -->
+<pre id="out">running…</pre>
+<script type="module">
+  import { parseMusicXML, unzipMxl } from '../musicxml.js';
+  const expected = JSON.stringify([
+    { midi: 48, time: 0, duration: 1.5, track: 1 },
+    { midi: 60, time: 0, duration: 0.5, track: 0 },
+    { midi: 64, time: 0, duration: 0.5, track: 0 },
+    { midi: 66, time: 1, duration: 1, track: 0 },
+    { midi: 67, time: 2.5, duration: 0.5, track: 0 },
+  ]);
+  const parse = xml => parseMusicXML(new DOMParser().parseFromString(xml, 'application/xml'));
+  const results = [];
+  try {
+    const plain = parse(await (await fetch('fixture.musicxml')).text());
+    const zipped = parse(await unzipMxl(await (await fetch('fixture.mxl')).arrayBuffer()));
+    for (const [name, r] of [['musicxml', plain], ['mxl', zipped]]) {
+      const got = JSON.stringify(r.notes);
+      results.push(got === expected ? `PASS ${name}` : `FAIL ${name}\n got ${got}\n want ${expected}`);
+    }
+    const names = plain.tracks.map(t => t.name).join(' | ');
+    results.push(names === 'Piano – right hand | Piano – left hand' ? 'PASS tracks' : `FAIL tracks: ${names}`);
+  } catch (e) { results.push('FAIL ' + e); }
+  document.getElementById('out').textContent = results.join('\n');
+</script>

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PianoPath</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>🎹 PianoPath</h1>
+    <label class="btn">Open song…
+      <input id="file" type="file" accept=".mid,.midi,.musicxml,.xml,.mxl" hidden>
+    </label>
+    <button id="demo">Demo song</button>
+    <button id="play" disabled aria-label="Play">▶ Play</button>
+    <button id="restart" disabled aria-label="Restart">⏮</button>
+    <label>Mode
+      <select id="mode">
+        <option value="wait">Wait for me</option>
+        <option value="flow">Play along</option>
+      </select>
+    </label>
+    <label>Speed <input id="speed" type="range" min="0.25" max="1.5" step="0.05" value="1"> <output id="speedOut">100%</output></label>
+    <label><input id="sound" type="checkbox" checked> App plays other parts</label>
+    <span id="midiStatus" role="status"></span>
+  </header>
+
+  <div id="bar">
+    <span id="title">Open a MIDI or MusicXML file, or try the demo.</span>
+    <span id="tracks"></span>
+    <input id="seek" type="range" min="0" max="1" step="0.01" value="0" aria-label="Song position" disabled>
+  </div>
+
+  <canvas id="stage"></canvas>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

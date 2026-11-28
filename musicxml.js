@@ -1,0 +1,78 @@
+// MusicXML -> { notes: [{ midi, time, duration, track }], tracks: [{ name }] }, times in seconds.
+const STEP = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+
+export function parseMusicXML(doc) {
+  // shortcut: one tempo for the whole piece and repeats are played once; upgrade to a tempo map / repeat expansion if songs need it
+  const tempo = parseFloat(doc.querySelector('sound[tempo]')?.getAttribute('tempo')) || 120;
+  const spq = 60 / tempo; // seconds per quarter note
+  const notes = [], tracks = [], trackIds = new Map();
+
+  doc.querySelectorAll('part').forEach((part, p) => {
+    const partName = doc.querySelector(`score-part[id="${part.id}"] part-name`)?.textContent || `Part ${p + 1}`;
+    let divisions = 1, pos = 0, chordStart = 0; // pos in quarter notes
+    const tied = new Map(); // "track:midi" -> note still waiting for its tie stop
+
+    for (const measure of part.querySelectorAll(':scope > measure')) {
+      for (const el of measure.children) {
+        const num = sel => parseFloat(el.querySelector(sel)?.textContent) || 0;
+        const dur = num(':scope > duration') / divisions;
+        if (el.tagName === 'attributes') divisions = num('divisions') || divisions;
+        else if (el.tagName === 'backup') pos -= dur;
+        else if (el.tagName === 'forward') pos += dur;
+        else if (el.tagName === 'note' && !el.querySelector(':scope > grace, :scope > cue')) {
+          const isChord = !!el.querySelector(':scope > chord');
+          const start = isChord ? chordStart : pos;
+          if (!isChord) { chordStart = pos; pos += dur; }
+          const step = el.querySelector('pitch > step')?.textContent;
+          if (!step) continue; // rest or unpitched
+
+          const midi = (num('pitch > octave') + 1) * 12 + STEP[step] + num('pitch > alter');
+          const staff = num(':scope > staff') || 1;
+          const id = `${p}:${staff}`;
+          if (!trackIds.has(id)) {
+            trackIds.set(id, tracks.length);
+            const hand = ['right hand', 'left hand'][staff - 1] || `staff ${staff}`;
+            tracks.push({ name: part.querySelector('staff') ? `${partName} – ${hand}` : partName });
+          }
+          const track = trackIds.get(id), key = `${track}:${midi}`;
+          const ties = [...el.querySelectorAll(':scope > tie')].map(t => t.getAttribute('type'));
+
+          let note = ties.includes('stop') && tied.get(key);
+          if (note) note.duration = (start + dur) * spq - note.time;
+          else notes.push(note = { midi, time: start * spq, duration: dur * spq, track });
+          if (ties.includes('start')) tied.set(key, note); else tied.delete(key);
+        }
+      }
+    }
+  });
+
+  notes.sort((a, b) => a.time - b.time || a.midi - b.midi);
+  return { notes, tracks };
+}
+
+// .mxl is a zip holding the MusicXML; read its central directory and inflate with the browser's DecompressionStream.
+export async function unzipMxl(buffer) {
+  const v = new DataView(buffer), bytes = new Uint8Array(buffer), text = b => new TextDecoder().decode(b);
+  let end = buffer.byteLength - 22;
+  while (end >= 0 && v.getUint32(end, true) !== 0x06054b50) end--;
+  if (end < 0) throw new Error('Not a valid .mxl file');
+
+  const files = {};
+  for (let i = v.getUint16(end + 10, true), p = v.getUint32(end + 16, true); i--; ) {
+    const nameLen = v.getUint16(p + 28, true), local = v.getUint32(p + 42, true);
+    const start = local + 30 + v.getUint16(local + 26, true) + v.getUint16(local + 28, true);
+    files[text(bytes.subarray(p + 46, p + 46 + nameLen))] = {
+      method: v.getUint16(p + 10, true),
+      data: bytes.subarray(start, start + v.getUint32(p + 20, true)),
+    };
+    p += 46 + nameLen + v.getUint16(p + 30, true) + v.getUint16(p + 32, true);
+  }
+
+  const read = f => {
+    if (!f) throw new Error('.mxl file is missing its score');
+    if (f.method === 0) return text(f.data);
+    return new Response(new Blob([f.data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+  };
+  const container = new DOMParser().parseFromString(await read(files['META-INF/container.xml']), 'application/xml');
+  return read(files[container.querySelector('rootfile')?.getAttribute('full-path')]);
+}
