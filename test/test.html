@@ -5,7 +5,8 @@
 <pre id="out">running…</pre>
 <script type="module">
   import { parseMusicXML, unzipMxl } from '../musicxml.js';
-  import { applyPedal } from '../pedal.js';
+  import { pedalSpans, applyPedal } from '../pedal.js';
+  import { newRun, strike, settle } from '../score.js';
   const expected = JSON.stringify([
     { midi: 48, time: 0, duration: 1.5, track: 1 },
     { midi: 60, time: 0, duration: 0.5, track: 0 },
@@ -27,9 +28,28 @@
     // pedal down 0.2–2.0, down again at 2.9 and never released (ignored); events out of order on purpose
     const pedal = applyPedal(
       [{ time: 0, duration: 0.5 }, { time: 1, duration: 0.5 }, { time: 2, duration: 0.5 }, { time: 3, duration: 0.5 }],
-      [{ time: 2, value: 0 }, { time: 0.2, value: 1 }, { time: 1, value: 0.9 }, { time: 2.9, value: 1 }],
-    ).map(n => n.sound).join(',');
+      pedalSpans([{ time: 2, value: 0 }, { time: 0.2, value: 1 }, { time: 1, value: 0.9 }, { time: 2.9, value: 1 }]),
+    ).map(n => n.sound ?? n.duration).join(',');
     results.push(pedal === '2,1,0.5,0.5' ? 'PASS pedal' : `FAIL pedal: got ${pedal}, want 2,1,0.5,0.5`);
+
+    // fingering, pedal marks and the beat grid from MusicXML: 3/4 at 60 bpm, pedal down under C, up before E
+    const x = parse(`<score-partwise><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+      <part id="P1"><measure number="1">
+        <attributes><divisions>1</divisions><time><beats>3</beats><beat-type>4</beat-type></time></attributes>
+        <direction><direction-type><pedal type="start"/></direction-type><sound tempo="60"/></direction>
+        <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><notations><technical><fingering>1</fingering></technical></notations></note>
+        <note><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration></note>
+        <direction><direction-type><pedal type="stop"/></direction-type></direction>
+        <note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration></note>
+      </measure></part></score-partwise>`);
+    const got = [x.notes.map(n => n.finger ?? '-').join(''), x.notes.map(n => n.sound ?? n.duration).join(','), JSON.stringify(x.pedal), x.bar, x.beat(2)].join(' ');
+    results.push(got === '1-- 2,1,1 [[0.01,2]] 3 2' ? 'PASS fingering/pedal/beats' : `FAIL fingering/pedal/beats: got ${got}`);
+
+    // score: C hit 100 ms late, a wrong key, D pressed 0.5 s late (outside the window, so wrong + missed), E never played
+    const notes = [{ midi: 60, time: 1 }, { midi: 62, time: 2 }, { midi: 64, time: 3 }], run = newRun(notes, 0);
+    strike(run, 60, 1.1, 0.2); strike(run, 61, 1.9, 0.2); strike(run, 62, 2.5, 0.2); settle(run, 10);
+    const s = `${run.ok}/${run.due} ${run.wrong}`;
+    results.push(s === '1/3 2' ? 'PASS score' : `FAIL score: got ${s}, want 1/3 2`);
   } catch (e) { results.push('FAIL ' + e); }
   document.getElementById('out').textContent = results.join('\n');
 </script>

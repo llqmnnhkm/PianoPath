@@ -1,4 +1,4 @@
-﻿# 🎹 PianoPath
+# 🎹 PianoPath
 
 A falling-notes piano tutor that runs in the browser. Connect your digital piano with a USB cable. Notes drop toward the keyboard and show which key to press. In **Wait for me** mode the song pauses until you play the right key or chord.
 
@@ -39,6 +39,12 @@ Notes:
 - **Play along:** the song keeps going.
 - **Listen:** the app plays the whole song, including your parts, so you can hear how it should sound before you practise.
 - **Speed:** slow a song down to learn it, then speed it back up.
+- **🔁 Loop:** tap it at the start of a hard part, then again at its end. The app jumps back to the start each time it reaches the end. Tap it a third time to stop looping.
+- **Score:** while you play, the bar under the buttons counts the right notes, the missed ones and the wrong keys. In **Play along** a key counts as right up to 0.2 seconds early or late, and the score also shows how early or late you are on average. When the song ends, or at the end of each loop, the result stays next to it as **Last run**. Jumping in the song starts a new run.
+- **Sound from:** choose your piano to hear the app's parts on the piano itself instead of the browser. The app picks your piano automatically when it connects. Notes are played as loud or soft as the MIDI file says.
+- **Metronome:** tick it to hear a click on every beat, with the first beat of each bar higher. Every song starts with a one-bar count-in.
+- **Pedal:** when the song uses the sustain pedal, a grey **Ped** strip shows when to hold it down. It's at the left edge in Falling notes and under the staves in Sheet music.
+- **Finger numbers:** if a MusicXML score has fingering (1 = thumb … 5 = little finger), the number shows in a white circle on the falling bar, or next to the note in sheet music. MIDI files don't contain fingering.
 - **Keyboard colours:** green means correct and held. Amber means a key that isn't in the song right now. A track's colour means press this key now.
 - Press **Space** to play or pause. Drag the bar to jump around the song.
 
@@ -52,10 +58,11 @@ python -m http.server 8000
 
 Then open http://localhost:8000. Web MIDI works on `localhost` and HTTPS only.
 
-The parser test is at http://localhost:8000/test/test.html and should show four `PASS` lines.
+The parser test is at http://localhost:8000/test/test.html and should show six `PASS` lines.
 
 ## Known limits
 
-- MusicXML uses one tempo for the whole piece. Repeats are played only once.
+- MusicXML uses one tempo for the whole piece. Repeats are played only once. Dynamics (p, f) are ignored, so all notes play at the same volume.
+- The metronome uses the song's first time signature only. A song that starts with a pickup bar gets its accented click in the wrong place.
 - MIDI drum tracks are ignored.
 - The sheet view places notes by pitch and time. It is not fully engraved notation: no beams, rests or key signatures.

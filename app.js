@@ -1,17 +1,20 @@
 import { Midi } from 'https://esm.sh/@tonejs/midi@2.0.28';
 import { parseMusicXML, unzipMxl } from './musicxml.js';
-import { applyPedal } from './pedal.js';
+import { pedalSpans, applyPedal } from './pedal.js';
+import { newRun, strike, settle } from './score.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('stage'), ctx = canvas.getContext('2d');
-const LOW = 21, HIGH = 108, LOOKAHEAD = 3, LEAD_IN = 2; // 88 keys; seconds of notes visible; seconds before the first note
+const LOW = 21, HIGH = 108, LOOKAHEAD = 3, LEAD_IN = 2; // 88 keys; seconds of notes visible; min seconds before the first note
+const WIN = 0.2; // seconds (real time) a key may be early or late and still count as right
 const MIDIS = Array.from({ length: HIGH - LOW + 1 }, (_, i) => LOW + i);
 const COLORS = ['#4ade80', '#60a5fa', '#f472b6', '#facc15', '#a78bfa', '#fb923c', '#2dd4bf', '#f87171'];
 const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const isBlack = m => [1, 3, 6, 8, 10].includes(m % 12);
 
-let song = null, end = 0, steps = [], stepIdx = 0, soundIdx = 0;
-let clock = 0, playing = false, last = performance.now(), scrubbing = false, mouseKey = null, audio;
+let song = null, end = 0, leadIn = LEAD_IN, steps = [], stepIdx = 0, soundIdx = 0, clickIdx = 0;
+let clock = 0, playing = false, last = performance.now(), scrubbing = false, mouseKey = null, audio, bus;
+let mine = [], run, loop = {}; // the player's notes; the current practice run's score; A–B loop { a, b } in song seconds
 const enabled = new Set(); // tracks the player plays
 const held = new Set();    // keys down right now
 const pressed = new Set(); // note-ons since the current wait step became active
@@ -29,12 +32,29 @@ function layout() {
   for (const m of MIDIS) keys[m] = isBlack(m) ? { x: wi * ww - ww * 0.3, w: ww * 0.6, black: true } : { x: wi++ * ww, w: ww };
 }
 
-// Falling view: bars drop onto their key.
+const fy = t => kbTop - (t - clock) * kbTop / LOOKAHEAD;            // falling view: song time -> y
+const sx = t => PLAY_X + (t - clock) * (W - PLAY_X) / LOOKAHEAD;     // sheet view: song time -> x
+
+// Falling view: bars drop onto their key. The label is the finger number (in a white circle) when the score has one.
 function drawBar(n, color, mine) {
-  const pps = kbTop / LOOKAHEAD, k = keys[n.midi], y = kbTop - (n.time - clock) * pps, h = Math.max(n.duration * pps, 4);
+  const k = keys[n.midi], y = fy(n.time), h = Math.max(n.duration * kbTop / LOOKAHEAD, 4), cx = k.x + k.w / 2;
   ctx.fillStyle = color;
   ctx.beginPath(); ctx.roundRect(k.x + 1, y - h, k.w - 2, h, 4); ctx.fill();
-  if (mine && k.w > 12 && h > 16) { ctx.fillStyle = '#0f1115'; ctx.fillText(NAMES[n.midi % 12], k.x + k.w / 2, y - 3); }
+  if (!mine || k.w <= 12 || h <= 16) return;
+  if (n.finger) { ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(cx, y - 9, Math.min(k.w / 2 - 1, 8), 0, 7); ctx.fill(); }
+  ctx.fillStyle = '#0f1115'; ctx.fillText(n.finger || NAMES[n.midi % 12], cx, y - 3);
+}
+
+// Sustain pedal: a grey strip at the left edge (falling view) or a line under the staves (sheet view).
+function drawPedal(sheet) {
+  ctx.fillStyle = '#a1a1aa'; ctx.textAlign = 'left';
+  for (const [d, u] of song?.pedal || []) {
+    if (d > clock + LOOKAHEAD) break;
+    if (u < clock - LOOKAHEAD) continue;
+    if (sheet) { ctx.fillRect(sx(d), kbTop - 8, sx(u) - sx(d) - 2, 2); ctx.fillText('Ped', sx(d), kbTop - 18); }
+    else { ctx.fillRect(2, fy(u), 6, fy(d) - fy(u) - 2); ctx.fillText('Ped', 11, fy(d)); }
+  }
+  ctx.textAlign = 'center';
 }
 
 // Sheet view: noteheads scroll right-to-left over a grand staff toward the play line.
@@ -49,9 +69,8 @@ function drawStaff() {
   ctx.font = `${gap() * 4}px serif`; ctx.fillText('𝄞', 50, yOf(33));
   ctx.font = `${gap() * 2.6}px serif`; ctx.fillText('𝄢', 50, yOf(23.5));
 }
-function drawSheetNote(n, color) {
-  const g = gap(), d = (Math.floor(n.midi / 12) - 1) * 7 + LETTER[n.midi % 12], y = yOf(d);
-  const x = PLAY_X + (n.time - clock) * (W - PLAY_X) / LOOKAHEAD;
+function drawSheetNote(n, color, mine) {
+  const g = gap(), d = (Math.floor(n.midi / 12) - 1) * 7 + LETTER[n.midi % 12], y = yOf(d), x = sx(n.time);
   ctx.fillStyle = '#71717a'; // ledger lines above/below the staves and for middle C
   for (let l = 40; l <= d; l += 2) ctx.fillRect(x - g, yOf(l), g * 2, 1);
   for (let l = 16; l >= d; l -= 2) ctx.fillRect(x - g, yOf(l), g * 2, 1);
@@ -60,6 +79,7 @@ function drawSheetNote(n, color) {
   ctx.fillRect(x, y - g * 0.12, Math.max(0, n.duration * (W - PLAY_X) / LOOKAHEAD - g * 1.5), g * 0.24); // how long to hold; gap keeps repeated notes apart
   ctx.beginPath(); ctx.ellipse(x, y, g * 0.62, g * 0.45, -0.35, 0, 7); ctx.fill();
   if (isBlack(n.midi)) { ctx.font = `${g * 1.3}px serif`; ctx.fillText('♯', x - g * 1.3, y); }
+  if (mine && n.finger) { ctx.font = `600 ${g * 1.1}px system-ui`; ctx.fillText(n.finger, x, y + (d >= 28 ? -1.4 : 1.4) * g); } // above treble notes, below bass
 }
 
 function draw() {
@@ -70,6 +90,7 @@ function draw() {
   if (sheet) drawStaff();
   else for (let m = 24; m <= HIGH; m += 12) ctx.fillRect(keys[m].x, 0, 1, kbTop); // octave guides at each C
   ctx.font = '600 11px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = sheet ? 'middle' : 'bottom';
+  drawPedal(sheet);
   for (const n of song?.notes || []) {
     if (n.time > clock + LOOKAHEAD) break;
     if (n.time + n.duration < clock) continue;
@@ -99,36 +120,46 @@ function draw() {
 function frame(now) {
   const dt = Math.min((now - last) / 1000, 0.1); last = now; // clamp so a background tab doesn't jump ahead
   if (song && playing) {
-    const speed = +$('speed').value;
+    const speed = +$('speed').value, mode = $('mode').value;
     let next = clock + dt * speed;
     const step = steps[stepIdx];
-    if ($('mode').value === 'wait' && step && next >= step.time) {
+    if (mode === 'wait' && step && next >= step.time) {
       if ([...step.keys].every(k => pressed.has(k))) { stepIdx++; pressed.clear(); }
       else next = step.time; // freeze until every key of this chord has been struck
     }
     clock = next;
+    if (loop.b !== undefined && clock >= loop.b) { finishRun(); seek(loop.a); }
     for (; soundIdx < song.notes.length && song.notes[soundIdx].time <= clock; soundIdx++) {
       const n = song.notes[soundIdx];
-      if ($('mode').value === 'listen' || ($('sound').checked && !enabled.has(n.track))) tone(n.midi, (n.sound ?? n.duration) / speed);
+      if (mode === 'listen' || ($('sound').checked && !enabled.has(n.track))) play(n.midi, (n.sound ?? n.duration) / speed, n.velocity);
     }
-    if (clock > end + 1) setPlaying(false);
+    for (; clickIdx < song.clicks.length && song.clicks[clickIdx].time <= clock; clickIdx++) {
+      const c = song.clicks[clickIdx];
+      if (c.time < 0 || $('metro').checked) click(c.accent); // the count-in always clicks
+    }
+    if (mode !== 'listen') settle(run, clock - WIN * speed);
+    if (clock > end + 1) { finishRun(); setPlaying(false); }
     if (!scrubbing) $('seek').value = clock;
   }
+  if (song) showScore();
   draw();
   requestAnimationFrame(frame);
 }
 
+const at = (list, t) => { const i = list.findIndex(x => x.time >= t - 1e-6); return i < 0 ? list.length : i; };
 function seek(t) {
-  clock = Math.max(-LEAD_IN, Math.min(t, end));
-  const at = list => { const i = list.findIndex(x => x.time >= clock - 1e-6); return i < 0 ? list.length : i; };
-  stepIdx = at(steps); soundIdx = at(song.notes); pressed.clear();
+  clock = Math.max(-leadIn, Math.min(t, end));
+  stepIdx = at(steps, clock); soundIdx = at(song.notes, clock); clickIdx = at(song.clicks, clock); pressed.clear();
+  run = newRun(mine, clock); // every jump starts a new practice run
   $('seek').value = clock;
+  silence();
 }
 
 // Group the player's notes into steps: notes starting within 50 ms form one chord to press together.
 function buildSteps() {
+  mine = song.notes.filter(n => enabled.has(n.track));
   steps = [];
-  for (const n of song.notes) if (enabled.has(n.track)) {
+  for (const n of mine) {
     const s = steps.at(-1);
     if (s && n.time - s.time < 0.05) s.keys.add(n.midi);
     else steps.push({ time: n.time, keys: new Set([n.midi]) });
@@ -140,18 +171,68 @@ function setPlaying(on) {
   playing = on && !!song;
   if (playing) {
     audio ??= new AudioContext(); audio.resume(); // browsers only allow audio after a click
-    if (clock >= end) seek(-LEAD_IN);
-  }
+    if (clock >= end) seek(-leadIn);
+  } else if (clock <= end) silence(); // the auto-stop after the song end lets the last pedalled chord ring out
   $('play').textContent = playing ? '⏸ Pause' : '▶ Play';
 }
 
-function tone(m, dur) {
+// ---------- score ----------
+// A key went down while playing: right note in time, or wrong. Timing is only scored in Play along.
+function judge(m) {
+  const mode = $('mode').value;
+  if (!song || !playing || mode === 'listen') return;
+  const speed = +$('speed').value, step = steps[stepIdx];
+  // Wait mode accepts any key of the coming chord however early, so the score does too
+  const win = mode === 'wait' && step ? Math.max(WIN * speed, step.time + 0.05 - clock) : WIN * speed;
+  const n = strike(run, m, clock, win);
+  if (n && mode === 'flow') { run.off += (clock - n.time) / speed; run.offN++; } // real seconds, + = late
+}
+const timing = r => r.offN ? ` · ${Math.round(Math.abs(r.off / r.offN) * 1000)} ms ${r.off > 0 ? 'late' : 'early'} on average` : '';
+function showScore() {
+  const text = $('mode').value === 'listen' || !(run.due || run.wrong) ? '' : `✓ ${run.ok}/${run.due} right · ✗ ${run.wrong} wrong${timing(run)}`;
+  if ($('score').textContent !== text) $('score').textContent = text;
+}
+// End of one run (song end or one loop pass): keep its result next to the live score.
+function finishRun() {
+  if ($('mode').value === 'listen') return;
+  settle(run, loop.b ?? clock);
+  if (run.due) $('lastScore').textContent = `Last run: ${Math.round(100 * run.ok / run.due)}% right · ${run.wrong} wrong${timing(run)}`;
+}
+
+// ---------- sound: the piano's own speakers (Web MIDI out) or the browser ----------
+// One browser sound: freq Hz, volume, seconds. All go through `bus` so silence() can cut them together.
+function beep(freq, vol, len, type) {
   if (!audio) return;
   const t = audio.currentTime, o = audio.createOscillator(), g = audio.createGain();
-  o.type = 'triangle'; o.frequency.value = 440 * 2 ** ((m - 69) / 12);
-  // low per-note volume so ~16 notes at once stay under 1.0 and don't crackle
-  g.gain.setValueAtTime(0.06, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur + 0.4);
-  o.connect(g).connect(audio.destination); o.start(t); o.stop(t + dur + 0.4);
+  o.type = type; o.frequency.value = freq;
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len);
+  if (!bus) (bus = audio.createGain()).connect(audio.destination);
+  o.connect(g).connect(bus); o.start(t); o.stop(t + len);
+}
+// v = velocity 0–1. Max 0.06 per note so ~16 notes at once stay under 1.0 and don't crackle.
+const tone = (m, dur, v = 0.8) => beep(440 * 2 ** ((m - 69) / 12), 0.06 * v, dur + 0.4, 'triangle');
+const click = accent => beep(accent ? 1760 : 1320, 0.25, 0.04, 'sine');
+
+let midiAccess, outPicked = false;
+const offs = new Map(); // midi -> [timer, output] for notes sounding on the piano
+const sent = new Map(); // midi -> when the app last struck it on the piano
+const send = (out, msg) => { try { out.send(msg); return true; } catch { return false; } }; // the cable may have just come out
+function play(m, dur, v = 0.8) {
+  const out = midiAccess?.outputs.get($('out').value);
+  if (!out) return tone(m, dur, v);
+  const prev = offs.get(m);
+  if (prev) { clearTimeout(prev[0]); send(prev[1], [0x80, m, 0]); } // lift the key before striking it again
+  if (!send(out, [0x90, m, Math.max(1, Math.round(v * 127))])) return tone(m, dur, v); // velocity 0 would mean note-off
+  sent.set(m, performance.now());
+  // a timer, not the frame loop: frames stop in background tabs and after the song ends, which would leave notes stuck
+  offs.set(m, [setTimeout(() => { send(out, [0x80, m, 0]); offs.delete(m); }, dur * 1000), out]);
+}
+
+// Cut every sounding note at once (pause, seek, new song); the next beep() makes a fresh bus.
+function silence() {
+  bus?.disconnect(); bus = null;
+  for (const [m, [timer, out]] of offs) { clearTimeout(timer); send(out, [0x80, m, 0]); }
+  offs.clear();
 }
 
 // ---------- loading songs ----------
@@ -159,12 +240,16 @@ async function load(name, buffer) {
   try {
     if (/\.midi?$/i.test(name)) {
       const midi = new Midi(buffer), tracks = midi.tracks.filter(t => t.notes.length && !t.instrument.percussion);
-      const notes = tracks.flatMap((t, i) => t.notes.map(n => ({ midi: n.midi, time: n.time, duration: n.duration, track: i })));
+      const notes = tracks.flatMap((t, i) => t.notes.map(n => ({ midi: n.midi, time: n.time, duration: n.duration, velocity: n.velocity, track: i })));
       // the pedal is often recorded on one hand's track only, but it holds both hands
-      applyPedal(notes, midi.tracks.flatMap(t => t.controlChanges[64] || []));
+      const pedal = pedalSpans(midi.tracks.flatMap(t => t.controlChanges[64] || []));
+      applyPedal(notes, pedal);
+      // shortcut: the metronome follows the first time signature only (tempo changes are followed)
+      const [bar, beatType] = midi.header.timeSignatures[0]?.timeSignature ?? [4, 4];
       setSong(name, {
         tracks: tracks.map((t, i) => ({ name: t.name || t.instrument.name || `Track ${i + 1}` })),
         notes: notes.sort((a, b) => a.time - b.time || a.midi - b.midi),
+        pedal, bar, beat: i => midi.header.ticksToSeconds(i * midi.header.ppq * 4 / (beatType || 4)),
       });
     } else if (/\.(musicxml|xml|mxl)$/i.test(name)) {
       const xml = /\.mxl$/i.test(name) ? await unzipMxl(buffer) : new TextDecoder().decode(buffer);
@@ -244,6 +329,13 @@ function setSong(name, s) {
   if (!s.notes.length) throw new Error('no piano notes found in this file');
   song = s;
   end = s.notes.reduce((e, n) => Math.max(e, n.time + n.duration), 0);
+  // metronome clicks: one bar of count-in before 0, then every beat; the lead-in is long enough for that bar
+  const bar = s.bar || 4, beat = s.beat?.(1) > s.beat?.(0) ? s.beat : i => i * 0.5, d = beat(1) - beat(0);
+  leadIn = Math.max(LEAD_IN, bar * d);
+  s.clicks = [];
+  for (let i = -bar, t; (t = i < 0 ? i * d : beat(i)) <= end; i++) s.clicks.push({ time: t, accent: i % bar === 0 });
+  s.pedal ??= [];
+  loop = {}; showLoop(); $('lastScore').textContent = '';
   enabled.clear(); s.tracks.forEach((_, i) => enabled.add(i));
   $('title').textContent = name.replace(/\.\w+$/, '');
   $('tracks').replaceChildren('You play:', ...s.tracks.map((t, i) => {
@@ -254,32 +346,37 @@ function setSong(name, s) {
     return label;
   }));
   $('seek').max = end;
-  for (const id of ['play', 'restart', 'seek']) $(id).disabled = false;
-  clock = -LEAD_IN;
+  for (const id of ['play', 'restart', 'seek', 'loop']) $(id).disabled = false;
+  clock = -leadIn;
   buildSteps();
   setPlaying(false);
 }
 
 // ---------- piano input (Web MIDI) ----------
-function noteOn(m) { held.add(m); pressed.add(m); }
+function noteOn(m) { held.add(m); pressed.add(m); judge(m); }
 function noteOff(m) { held.delete(m); }
 
 async function connectMidi() {
   const status = $('midiStatus');
   if (!navigator.requestMIDIAccess) { status.textContent = '⚠ This browser has no Web MIDI. Use Chrome or Edge.'; return; }
   try {
-    const access = await navigator.requestMIDIAccess();
+    const access = midiAccess = await navigator.requestMIDIAccess();
     const wire = () => { // re-run on plug/unplug so a piano connected later still works
       const names = [];
       for (const input of access.inputs.values()) {
         input.onmidimessage = ({ data: [s, m, v] }) => {
           const type = s & 0xf0;
-          if (type === 0x90 && v > 0) noteOn(m);
+          // some pianos send the notes the app plays on them back out; don't count those as the player's
+          if (type === 0x90 && v > 0) { if (performance.now() - (sent.get(m) ?? -1e9) > 50) noteOn(m); }
           else if (type === 0x80 || type === 0x90) noteOff(m); // many pianos send note-on with velocity 0 as note-off
         };
         if (input.state === 'connected') names.push(input.name);
       }
       status.textContent = names.length ? `🎹 ${names.join(', ')}` : 'No piano found. Plug in the USB cable.';
+      // Sound from: the first time a piano appears, play through it (its input and output share a name); then keep the user's pick
+      const sel = $('out'), keep = sel.value, outs = [...access.outputs.values()].filter(o => o.state === 'connected');
+      sel.replaceChildren(new Option('Browser', ''), ...outs.map(o => new Option(`🎹 ${o.name}`, o.id)));
+      sel.value = outs.some(o => o.id === keep) ? keep : (!outPicked && outs.find(o => names.includes(o.name))?.id) || '';
     };
     access.onstatechange = wire;
     wire();
@@ -296,7 +393,7 @@ canvas.addEventListener('pointerdown', e => {
   const m = MIDIS.find(m => keys[m].black && y < kbTop + (H - kbTop) * 0.62 && inKey(m)) ?? MIDIS.find(m => !keys[m].black && inKey(m));
   if (m === undefined) return;
   audio ??= new AudioContext();
-  mouseKey = m; noteOn(m); tone(m, 0.4);
+  mouseKey = m; noteOn(m); play(m, 0.4);
 });
 addEventListener('pointerup', () => { scrubbing = false; if (mouseKey !== null) noteOff(mouseKey); mouseKey = null; });
 
@@ -304,7 +401,23 @@ addEventListener('pointerup', () => { scrubbing = false; if (mouseKey !== null) 
 $('file').onchange = e => { const f = e.target.files[0]; if (f) openFile(f); e.target.value = ''; };
 $('libraryBtn').onclick = showLibrary;
 $('play').onclick = () => setPlaying(!playing);
-$('restart').onclick = () => seek(-LEAD_IN);
+$('restart').onclick = () => seek(-leadIn);
+// Loop: first tap marks the start (A), second tap the end (B) and jumps back to A, third tap clears it.
+const mmss = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+function showLoop() {
+  $('loop').textContent = loop.b !== undefined ? `🔁 ${mmss(loop.a)}–${mmss(loop.b)} ✕`
+    : loop.a !== undefined ? `🔁 From ${mmss(loop.a)}… tap at the end` : '🔁 Loop';
+}
+$('loop').onclick = e => {
+  if (loop.b !== undefined) loop = {};
+  else if (loop.a === undefined) loop = { a: Math.max(0, clock) };
+  else if (Math.min(clock, end) > loop.a + 0.5) { loop.b = Math.min(clock, end); seek(loop.a); }
+  showLoop();
+  e.currentTarget.blur(); // so Space goes back to play/pause
+};
+$('out').onchange = e => { outPicked = true; silence(); e.target.blur(); };
+$('metro').onchange = e => e.target.blur();
+addEventListener('pagehide', silence); // a reload mid-song would otherwise leave notes stuck on the piano
 $('mode').onchange = () => song && seek(clock);
 $('speed').oninput = e => { $('speedOut').textContent = Math.round(e.target.value * 100) + '%'; };
 $('seek').addEventListener('pointerdown', () => { scrubbing = true; });
@@ -317,7 +430,7 @@ addEventListener('resize', layout);
 // ---------- updates ----------
 // Compare the files this page runs with the server's copy. Fetching with cache:'reload' also refreshes the
 // browser cache, so the Update button's reload is guaranteed to get the new version.
-const FILES = ['index.html', 'app.js', 'musicxml.js', 'style.css'];
+const FILES = ['index.html', 'app.js', 'musicxml.js', 'pedal.js', 'score.js', 'style.css'];
 const snapshot = cache => Promise.all(FILES.map(f => fetch(f, { cache }).then(r => r.text()))).then(t => t.join('\0'));
 const running = snapshot('force-cache');
 async function checkForUpdate() {

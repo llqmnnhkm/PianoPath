@@ -1,11 +1,15 @@
-// MusicXML -> { notes: [{ midi, time, duration, track }], tracks: [{ name }] }, times in seconds.
+// MusicXML -> { notes: [{ midi, time, duration, track, finger? }], tracks: [{ name }], pedal, beat, bar }, times in seconds.
+// beat(i) = time of beat i, bar = beats per bar, pedal = [[down, up], …].
+import { pedalSpans, applyPedal } from './pedal.js';
 const STEP = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 
 export function parseMusicXML(doc) {
-  // shortcut: one tempo for the whole piece and repeats are played once; upgrade to a tempo map / repeat expansion if songs need it
+  // shortcut: one tempo and one time signature for the whole piece, repeats played once, dynamics ignored
+  // (notes get no velocity); upgrade to a tempo map / repeat expansion if songs need it
   const tempo = parseFloat(doc.querySelector('sound[tempo]')?.getAttribute('tempo')) || 120;
   const spq = 60 / tempo; // seconds per quarter note
-  const notes = [], tracks = [], trackIds = new Map();
+  const [bar, beatType] = ['time > beats', 'time > beat-type'].map(s => parseInt(doc.querySelector(s)?.textContent) || 4);
+  const notes = [], tracks = [], trackIds = new Map(), cc = [];
 
   doc.querySelectorAll('part').forEach((part, p) => {
     const partName = doc.querySelector(`score-part[id="${part.id}"] part-name`)?.textContent || `Part ${p + 1}`;
@@ -19,6 +23,15 @@ export function parseMusicXML(doc) {
         if (el.tagName === 'attributes') divisions = num('divisions') || divisions;
         else if (el.tagName === 'backup') pos -= dur;
         else if (el.tagName === 'forward') pos += dur;
+        else if (el.tagName === 'direction') {
+          const t = (pos + num(':scope > offset') / divisions) * spq;
+          for (const ped of el.querySelectorAll('pedal')) {
+            const type = ped.getAttribute('type');
+            if (type === 'stop' || type === 'change') cc.push({ time: t, value: 0 });
+            // pressed just after the chord, as pianists do, so the notes ending here aren't held over
+            if (type === 'start' || type === 'change') cc.push({ time: t + 0.01, value: 1 });
+          }
+        }
         else if (el.tagName === 'note' && !el.querySelector(':scope > grace, :scope > cue')) {
           const isChord = !!el.querySelector(':scope > chord');
           const start = isChord ? chordStart : pos;
@@ -39,7 +52,11 @@ export function parseMusicXML(doc) {
 
           let note = ties.includes('stop') && tied.get(key);
           if (note) note.duration = (start + dur) * spq - note.time;
-          else notes.push(note = { midi, time: start * spq, duration: dur * spq, track });
+          else {
+            notes.push(note = { midi, time: start * spq, duration: dur * spq, track });
+            const finger = el.querySelector(':scope > notations technical fingering')?.textContent.trim();
+            if (finger) note.finger = finger;
+          }
           if (ties.includes('start')) tied.set(key, note); else tied.delete(key);
         }
       }
@@ -47,7 +64,9 @@ export function parseMusicXML(doc) {
   });
 
   notes.sort((a, b) => a.time - b.time || a.midi - b.midi);
-  return { notes, tracks };
+  const pedal = pedalSpans(cc);
+  applyPedal(notes, pedal);
+  return { notes, tracks, pedal, beat: i => i * 4 / beatType * spq, bar };
 }
 
 // .mxl is a zip holding the MusicXML; read its central directory and inflate with the browser's DecompressionStream.
