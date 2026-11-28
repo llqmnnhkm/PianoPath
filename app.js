@@ -447,18 +447,23 @@ async function showLibrary() {
 // Files named like Audiveris exports them: "page 034.mxl", or "page 034.mvt2.mxl" for a page's second piece.
 const PASS = 90; // % right in Play along, at full speed, whole piece, every track on
 let bookPiece = null; // name of the book piece that is open, if any
-const pageOf = name => { const m = /page\s*0*(\d+)(?:\.mvt(\d+))?/i.exec(name); return m ? [+m[1], +(m[2] || 1)] : [Infinity, 0]; };
-const pieceLabel = name => { const [p, k] = pageOf(name); return p === Infinity ? name.replace(SONG_FILE, '') : `Page ${p}${k > 1 ? ` · piece ${k}` : ''}`; };
-async function bookEntries() { // every page, in page order
-  const all = await songStore('readonly', s => s.getAll(), 'book').catch(() => []);
+// Several books: a page of any book but the first is stored as "<book name>/<file name>".
+const bookIdOf = name => name.includes('/') ? name.slice(0, name.indexOf('/')) : '';
+const fileOf = name => name.slice(name.indexOf('/') + 1);
+const bookName = id => id || localStorage.getItem('bookTitle') || 'My book'; // the first book is named in the Title box
+let currentBook = localStorage.getItem('book') ?? ''; // the book shown in the Book window
+const pageOf = name => { const m = /page\s*0*(\d+)(?:\.mvt(\d+))?/i.exec(fileOf(name)); return m ? [+m[1], +(m[2] || 1)] : [Infinity, 0]; };
+const pieceLabel = name => { const [p, k] = pageOf(name); return p === Infinity ? fileOf(name).replace(SONG_FILE, '') : `Page ${p}${k > 1 ? ` · piece ${k}` : ''}`; };
+async function bookEntries(book = currentBook) { // every page of a book, in page order
+  const all = (await songStore('readonly', s => s.getAll(), 'book').catch(() => [])).filter(e => bookIdOf(e.name) === book);
   return all.sort((a, b) => { const [p, k] = pageOf(a.name), [q, l] = pageOf(b.name); return p - q || k - l || a.name.localeCompare(b.name); });
 }
 // A page titled "… (continued)" is the rest of the piece before it: they're listed, played and scored as one piece,
 // whose best score, notes and title are kept on its first page.
 const partsOf = new WeakMap(); // a piece's first page -> all its pages
-async function bookPieces() {
+async function bookPieces(book = currentBook) {
   const pieces = [];
-  for (const e of await bookEntries()) {
+  for (const e of await bookEntries(book)) {
     // joined only to the page right before it: if that page is missing, so is the start of this piece
     const prev = pieces.at(-1) && partsOf.get(pieces.at(-1)).at(-1);
     if (/\(continued\)\s*$/i.test(e.title ?? '') && prev && pageOf(e.name)[0] - pageOf(prev.name)[0] <= 1) partsOf.get(pieces.at(-1)).push(e);
@@ -468,18 +473,18 @@ async function bookPieces() {
 }
 const labelOf = e => { const ps = partsOf.get(e) ?? [e]; return ps.length > 1 ? `Pages ${pageOf(e.name)[0]}–${pageOf(ps.at(-1).name)[0]}` : pieceLabel(e.name); };
 let bookLabel = ''; // "Page 12" or "Pages 104–105", for the piece that is open
-const pieceTitle = e => `${$('bookTitle').value} – ${bookLabel}${e.title ? ` · ${e.title}` : ''}`;
+const pieceTitle = e => `${bookName(bookIdOf(e.name))} – ${bookLabel}${e.title ? ` · ${e.title}` : ''}`;
 async function openBookPiece(e) {
   if (!await load(e.name, e.buffer, e)) return;
   bookLabel = labelOf(e);
   $('title').textContent = pieceTitle(e);
-  const pieces = await bookPieces(), i = pieces.findIndex(p => p.name === e.name);
+  const pieces = await bookPieces(bookIdOf(e.name)), i = pieces.findIndex(p => p.name === e.name);
   $('prevPiece').hidden = $('nextPiece').hidden = false;
   $('prevPiece').disabled = i <= 0; $('nextPiece').disabled = i < 0 || i >= pieces.length - 1;
 }
 // Previous / Next beside the title: the neighbouring piece in page order.
 async function stepPiece(dir) {
-  const pieces = await bookPieces(), next = pieces[pieces.findIndex(p => p.name === bookPiece) + dir];
+  const pieces = await bookPieces(bookIdOf(bookPiece)), next = pieces[pieces.findIndex(p => p.name === bookPiece) + dir];
   if (next) openBookPiece(next);
 }
 // Flag pieces that look badly recognised (few notes per bar) or can't be read, to compare with the printed page.
@@ -487,6 +492,9 @@ async function needsCheck(name, buffer) {
   try { const s = await parseSong(name, buffer); return !!s.bars?.length && s.notes.length / s.bars.length < 1.5; } catch { return true; }
 }
 async function showBook() {
+  const ids = [...new Set(['', ...(await songStore('readonly', s => s.getAllKeys(), 'book').catch(() => [])).map(bookIdOf), currentBook])];
+  $('bookPick').replaceChildren(...ids.map(id => new Option(bookName(id), id, false, id === currentBook)));
+  $('bookTitle').parentElement.hidden = currentBook !== ''; // other books are named when they're made
   for (const e of await bookEntries()) if (e.check === undefined) { // pages added before this check existed: check them once
     e.check = await needsCheck(e.name, e.buffer);
     await keep('book', e).catch(() => {});
@@ -516,7 +524,13 @@ async function saveBest(name, pct) {
   if (e && pct > (e.best ?? -1)) { e.best = pct; await keep('book', e); }
 }
 $('bookTitle').value = localStorage.getItem('bookTitle') || 'My book';
-$('bookTitle').onchange = e => localStorage.setItem('bookTitle', e.target.value.trim() || 'My book');
+$('bookTitle').onchange = e => { localStorage.setItem('bookTitle', e.target.value.trim() || 'My book'); showBook(); };
+const pickBook = id => { currentBook = id; localStorage.setItem('book', id); showBook(); };
+$('bookPick').onchange = e => pickBook(e.target.value);
+$('newBook').onclick = () => {
+  const name = prompt('Name of the new book, for example "Alfred Level 2":')?.trim().replaceAll('/', '-');
+  if (name) pickBook(name); // it's listed once it has pages
+};
 $('bookFiles').onchange = async e => {
   const picked = [...e.target.files], files = picked.filter(f => SONG_FILE.test(f.name)); e.target.value = '';
   navigator.storage?.persist?.();
@@ -524,7 +538,7 @@ $('bookFiles').onchange = async e => {
   for (const f of files) {
     const buffer = await f.arrayBuffer();
     const check = await needsCheck(f.name, buffer);
-    await keep('book', { name: f.name, buffer, check }).catch(err => alert(`Could not add ${f.name}: ${err.message}`));
+    await keep('book', { name: currentBook ? `${currentBook}/${f.name}` : f.name, buffer, check }).catch(err => alert(`Could not add ${f.name}: ${err.message}`));
   }
   // a .json of page notes, { "12": { "title": …, "tips": … } } by page number, fills titles and tips you haven't written yourself
   for (const f of picked.filter(f => /\.json$/i.test(f.name))) {
