@@ -327,7 +327,7 @@ const SONG_FILE = /\.(mid|midi|musicxml|xml|mxl)$/i;
 function songRow(name, open, remove, label = name.replace(SONG_FILE, '')) {
   const li = document.createElement('li'), btn = document.createElement('button');
   btn.textContent = label; // text, not HTML: names come from files
-  btn.onclick = async () => { $('library').close(); await open(); };
+  btn.onclick = async () => { btn.closest('dialog')?.close(); await open(); };
   li.append(btn);
   if (remove) {
     const del = document.createElement('button');
@@ -347,7 +347,6 @@ async function showLibrary() {
     showLibrary();
   })));
   if (!mine.length) $('mySongs').append(note('Nothing yet. Use "Open song…" or drag a file onto the page.'));
-  await showBook();
   if (!$('library').open) $('library').showModal();
 
   $('repoSongs').replaceChildren(note('Loading…'));
@@ -408,8 +407,9 @@ $('bookFiles').onchange = async e => {
 $('bookNext').onclick = async () => {
   const next = (await bookPieces()).find(e => !(e.best >= PASS));
   if (!next) return alert('Every piece in the book is passed. Well done!');
-  $('library').close(); openBookPiece(next);
+  $('book').close(); openBookPiece(next);
 };
+$('bookBtn').onclick = async () => { await showBook(); if (!$('book').open) $('book').showModal(); };
 
 function setSong(name, s) {
   s.notes = s.notes.filter(n => n.midi >= LOW && n.midi <= HIGH);

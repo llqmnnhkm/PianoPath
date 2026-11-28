@@ -28,7 +28,7 @@ Notes:
 ### Library
 
 - **My songs:** every song you open is saved in the browser on that device, so you can reopen it from the Library. Tap **Delete** to remove one. These songs are not shared with other devices.
-- **Book:** for working through a method book you own, page by page. Convert the pages yourself (for example with Audiveris), then tap **Add pages…** and select all the files at once.
+- **Book** (its own button next to Library): for working through a method book you own, page by page. Convert the pages yourself (for example with Audiveris), then tap **Add pages…** and select all the files at once.
   - Files named `page 034.mxl`, or `page 034.mvt2.mxl` for a page's second piece, are listed in page order. Other names are listed after them.
   - You **pass** a piece by playing it from the start in **Play along**, at 100% speed, with every track ticked, and getting at least 90% right. Each piece shows your best score.
   - **Next piece** opens the first piece you haven't passed yet. Give the book a title in the **Title** box.

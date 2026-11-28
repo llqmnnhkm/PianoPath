@@ -13,6 +13,7 @@
       <input id="file" type="file" accept=".mid,.midi,.musicxml,.xml,.mxl" hidden>
     </label>
     <button id="libraryBtn">Library</button>
+    <button id="bookBtn">Book</button>
     <button id="play" disabled>Play</button>
     <button id="restart" disabled>Restart</button>
     <button id="loop" disabled title="Tap at the start of a hard part, then at its end, to repeat it">Loop</button>
@@ -51,7 +52,14 @@
     <h2 id="libTitle">Library</h2>
     <h3>My songs <small>Every song you open is saved here, on this device only.</small></h3>
     <ul id="mySongs"></ul>
-    <h3>Book <small>Pages you converted from your own book, on this device only. A piece is passed with 90% right in Play along, at 100% speed, played from the start with every track on.</small></h3>
+    <h3>PianoPath songs <small>From the <code>songs</code> folder on GitHub, on every device.</small></h3>
+    <ul id="repoSongs"></ul>
+    <form method="dialog"><button>Close</button></form>
+  </dialog>
+
+  <dialog id="book" aria-labelledby="bookHead">
+    <h2 id="bookHead">Book</h2>
+    <p><small>Pages you converted from your own book, on this device only. A piece is passed with 90% right in Play along, at 100% speed, played from the start with every track on.</small></p>
     <div class="row">
       <label>Title <input id="bookTitle" maxlength="60"></label>
       <label class="btn">Add pages…<input id="bookFiles" type="file" multiple accept=".mxl,.musicxml,.xml,.mid,.midi" hidden></label>
@@ -59,8 +67,6 @@
       <span id="bookProgress"></span>
     </div>
     <ul id="bookList"></ul>
-    <h3>PianoPath songs <small>From the <code>songs</code> folder on GitHub, on every device.</small></h3>
-    <ul id="repoSongs"></ul>
     <form method="dialog"><button>Close</button></form>
   </dialog>
 
