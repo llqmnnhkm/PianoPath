@@ -19,7 +19,7 @@ export function parseMusicXML(doc) {
   const tempo = parseFloat(doc.querySelector('sound[tempo]')?.getAttribute('tempo')) || 120;
   const spq = 60 / tempo; // seconds per quarter note
   const [bar, beatType] = ['time > beats', 'time > beat-type'].map(s => parseInt(doc.querySelector(s)?.textContent) || 4);
-  const notes = [], tracks = [], trackIds = new Map(), cc = [];
+  const notes = [], tracks = [], trackIds = new Map(), cc = [], bars = []; // bars: start of each measure, in seconds
 
   doc.querySelectorAll('part').forEach((part, p) => {
     const partName = doc.querySelector(`score-part[id="${part.id}"] part-name`)?.textContent || `Part ${p + 1}`;
@@ -29,6 +29,7 @@ export function parseMusicXML(doc) {
 
     for (const measure of part.querySelectorAll(':scope > measure')) {
       let far = pos; // furthest point any voice reaches in this measure
+      if (p === 0) bars.push(pos * spq);
       for (const el of measure.children) {
         const num = sel => parseFloat(el.querySelector(sel)?.textContent) || 0;
         const dur = (zeroDivisions && el.tagName === 'note' && typeLength(el)) || num(':scope > duration') / divisions;
@@ -82,7 +83,7 @@ export function parseMusicXML(doc) {
   notes.sort((a, b) => a.time - b.time || a.midi - b.midi);
   const pedal = pedalSpans(cc);
   applyPedal(notes, pedal);
-  return { notes, tracks, pedal, beat: i => i * 4 / beatType * spq, bar, spq };
+  return { notes, tracks, pedal, beat: i => i * 4 / beatType * spq, bar, spq, bars };
 }
 
 // .mxl is a zip holding the MusicXML; read its central directory and inflate with the browser's DecompressionStream.

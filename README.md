@@ -31,6 +31,7 @@ Notes:
 - **Book** (its own button next to Library): for working through a method book you own, page by page. Convert the pages yourself (for example with Audiveris), then tap **Add pages…** and select all the files at once.
   - Files named `page 034.mxl`, or `page 034.mvt2.mxl` for a page's second piece, are listed in page order. Other names are listed after them.
   - You **pass** a piece by playing it from the start in **Play along**, at 100% speed, with every track ticked, and getting at least 90% right. Each piece shows your best score.
+  - Pieces that look badly recognised (very few notes per bar) or can't be read are marked **needs checking** when you add them. Compare them with your printed page, fix them in Audiveris or MuseScore, and tap **Mark OK**. **Flag** marks any other piece. Pages Audiveris couldn't read at all aren't in the list.
   - **Next piece** opens the first piece you haven't passed yet. While a book piece is open, **Previous** and **Next** beside its title move to the neighbouring pieces in page order. Give the book a title in the **Title** box.
   - Like My songs, the book stays in this browser on this device only. Never upload a copyrighted book's pages to `songs/`.
 - **PianoPath songs:** files in this repo's [`songs/`](songs) folder. They show up on every device. To add one, go to the folder on GitHub, choose **Add file → Upload files**, then commit. The repo is public, so only upload songs you're allowed to share, such as public-domain pieces or your own arrangements.
@@ -48,12 +49,18 @@ Notes:
 - **Loop:** tap it at the start of a hard part, then again at its end. The app jumps back to the start each time it reaches the end. Tap **Stop loop** to end it.
   - Or type the times in the **From** and **to** boxes, like `0:12` and `0:20`, or `1:05.5`. Plain seconds such as `75` work too. Clear both boxes to stop looping.
   - The time next to the seek bar (for example `0:12 / 1:30`) shows where you are in the song.
+  - In **Score with cursor**, tap a bar to jump to it. To loop bars: tap the first bar, tap **Loop**, then tap the last bar.
+- **Trouble spots:** after each run, bars where you missed notes or hit wrong keys show in red on the strip under the seek bar. Darker red means more mistakes. **Practise worst bar** loops the bar with the most.
+- **Speed trainer:** tick it, set Speed lower (for example 60%), choose **Play along**, and loop a section. Each pass with 90% or more right speeds the next one up by 5%, until 100%.
+- **Hear my last run:** after a run, tick it and press Play to hear what you played, with the app playing the other parts. In Falling notes, your notes show as amber outlines over the bars. Untick it to practise again.
+- **Speed in BPM:** next to the percentage, Speed shows the beats per minute at that speed. The round light next to Metronome flashes on every beat (orange on the first beat of a bar), with or without the click.
+- **Keyboard shortcuts:** **L** left hand only, **R** right hand only, **B** both hands, **←** / **→** jump 5 seconds, **[** loop start, **]** loop end, **Space** play or pause.
 - **Score:** while you play, the bar under the buttons counts the right notes, the missed ones and the wrong keys. In **Play along** a key counts as right up to 0.2 seconds early or late, and the score also shows how early or late you are on average. When the song ends, or at the end of each loop, the result stays next to it as **Last run**. Jumping in the song starts a new run.
 - **Sound from:** choose your piano to hear the app's parts on the piano itself instead of the browser. The app picks your piano automatically when it connects. Notes are played as loud or soft as the MIDI file says.
 - **Metronome:** tick it to hear a click on every beat, with the first beat of each bar higher. Every song starts with a one-bar count-in.
 - **Pedal:** when the song uses the sustain pedal, a grey **Ped** strip shows when to hold it down. It's at the left edge in Falling notes and under the staves in Sheet music.
 - **Fingers:** each hand is drawn on the keyboard as five fingers, numbered 1 (thumb) to 5 (little finger), resting on the keys they cover. The finger to press now is solid and the next one is half-solid. The number also shows in a white circle on each falling bar, or next to the note in sheet music.
-  - If a MusicXML score has fingering, the app uses it.
+  - If a MusicXML score has fingering, the app uses it. Where only some notes have numbers (common after scanning), the app fills in the rest, keeping your hand where the score's numbers put it.
   - Otherwise, including for every MIDI file, the app suggests fingering. It keeps your hand over five white keys and moves it only when the next notes don't fit. It never passes the thumb under or a finger over, so a teacher's fingering may be better for fast scales.
   - Which hand plays a track comes from its name ("left hand") or, for MIDI, from how low its notes are.
 - **Keyboard colours:** green means correct and held. Amber means a key that isn't in the song right now. A track's colour means press this key now.
@@ -69,7 +76,7 @@ python -m http.server 8000
 
 Then open http://localhost:8000. Web MIDI works on `localhost` and HTTPS only.
 
-The parser test is at http://localhost:8000/test/test.html and should show ten `PASS` lines.
+The parser test is at http://localhost:8000/test/test.html and should show eleven `PASS` lines.
 
 ## Known limits
 

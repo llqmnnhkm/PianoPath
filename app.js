@@ -17,6 +17,9 @@ const isBlack = m => [1, 3, 6, 8, 10].includes(m % 12);
 let song = null, end = 0, leadIn = LEAD_IN, steps = [], stepIdx = 0, soundIdx = 0, clickIdx = 0;
 let clock = 0, playing = false, last = performance.now(), scrubbing = false, mouseKey = null, audio, bus;
 let mine = [], run, loop = {}; // the player's notes; the current practice run's score; A–B loop { a, b } in song seconds
+let take = [], lastTake = null, takeIdx = 0, beatOff = 0; // your recorded run, the last finished one, its play pointer; beat light
+const takeOpen = new Map(); // midi -> song time a key went down, while it's held
+let errorsByBar = []; // [bar index, misses + wrong keys] from the last finished run
 const enabled = new Set(); // tracks the player plays
 const held = new Set();    // keys down right now
 const pressed = new Set(); // note-ons since the current wait step became active
@@ -104,6 +107,16 @@ function draw() {
     ctx.globalAlpha = mine ? 1 : 0.3;
     (sheet ? drawSheetNote : drawBar)(n, color, mine);
   }
+  if (!sheet && hearingTake()) { // what you played last run: amber outlines over the bars
+    ctx.globalAlpha = 1; ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 2;
+    for (const n of lastTake) {
+      if (n.time > clock + LOOKAHEAD) break;
+      if (n.time + n.duration < clock) continue;
+      const k = keys[n.midi], y = fy(n.time), h = Math.max(n.duration * kbTop / LOOKAHEAD, 4);
+      if (!k) continue;
+      ctx.strokeRect(k.x + 2, y - h, k.w - 4, h);
+    }
+  }
   ctx.restore();
   ctx.fillStyle = '#ef4444'; // play line
   if (sheet) ctx.fillRect(PLAY_X - 1, 0, 2, kbTop); else ctx.fillRect(0, kbTop - 2, W, 2);
@@ -153,29 +166,33 @@ function drawHand(chord, color, left) {
 function frame(now) {
   const dt = Math.min((now - last) / 1000, 0.1); last = now; // clamp so a background tab doesn't jump ahead
   if (song && playing) {
-    const speed = +$('speed').value, mode = $('mode').value;
+    const speed = +$('speed').value, mode = $('mode').value, hearing = hearingTake();
     let next = clock + dt * speed;
     const step = steps[stepIdx];
-    if (mode === 'wait' && step && next >= step.time) {
+    if (mode === 'wait' && !hearing && step && next >= step.time) {
       if ([...step.keys].every(k => pressed.has(k))) { stepIdx++; pressed.clear(); }
       else next = step.time; // freeze until every key of this chord has been struck
     }
     clock = next;
     if (loop.b !== undefined && clock >= loop.b) { finishRun(); seek(loop.a); }
     for (; soundIdx < song.notes.length && song.notes[soundIdx].time <= clock; soundIdx++) {
-      const n = song.notes[soundIdx];
-      if (mode === 'listen' || ($('sound').checked && !enabled.has(n.track))) play(n.midi, (n.sound ?? n.duration) / speed, n.velocity);
+      const n = song.notes[soundIdx], other = !enabled.has(n.track);
+      // listening to your last run: the app plays the other parts, your parts come from what you played
+      if (hearing ? other : mode === 'listen' || ($('sound').checked && other)) play(n.midi, (n.sound ?? n.duration) / speed, n.velocity);
     }
+    if (hearing) for (; takeIdx < lastTake.length && lastTake[takeIdx].time <= clock; takeIdx++) play(lastTake[takeIdx].midi, lastTake[takeIdx].duration / speed);
     for (; clickIdx < song.clicks.length && song.clicks[clickIdx].time <= clock; clickIdx++) {
       const c = song.clicks[clickIdx];
       if (c.time < 0 || $('metro').checked) click(c.accent); // the count-in always clicks
+      $('beat').className = c.accent ? 'on accent' : 'on'; beatOff = now + 120; // the beat light flashes with or without sound
     }
-    if (mode !== 'listen') settle(run, clock - WIN * speed);
+    if (mode !== 'listen' && !hearing) settle(run, clock - WIN * speed);
     if (clock > end + 1) { finishRun(true); setPlaying(false); }
     if (stops.length) followScore();
     if (!scrubbing) $('seek').value = clock;
   }
   if (song) { const t = `${mmss(Math.max(0, Math.floor(clock)))} / ${mmss(Math.ceil(end))}`; if ($('time').textContent !== t) $('time').textContent = t; }
+  if (beatOff && now > beatOff) { $('beat').className = ''; beatOff = 0; }
   if (song) showScore();
   draw();
   requestAnimationFrame(frame);
@@ -187,6 +204,7 @@ function seek(t) {
   stepIdx = at(steps, clock); soundIdx = at(song.notes, clock); clickIdx = at(song.clicks, clock); pressed.clear();
   run = newRun(mine, clock); // every jump starts a new practice run
   run.whole = clock <= (mine[0]?.time ?? 0); // started before the first note
+  take = []; takeOpen.clear(); takeIdx = at(lastTake ?? [], clock);
   $('seek').value = clock;
   silence();
   placeCursor();
@@ -217,7 +235,7 @@ function setPlaying(on) {
 // A key went down while playing: right note in time, or wrong. Timing is only scored in Play along.
 function judge(m) {
   const mode = $('mode').value;
-  if (!song || !playing || mode === 'listen') return;
+  if (!song || !playing || mode === 'listen' || hearingTake()) return;
   const speed = +$('speed').value, step = steps[stepIdx];
   // Wait mode accepts any key of the coming chord however early, so the score does too
   const win = mode === 'wait' && step ? Math.max(WIN * speed, step.time + 0.05 - clock) : WIN * speed;
@@ -226,20 +244,56 @@ function judge(m) {
 }
 const timing = r => r.offN ? ` · ${Math.round(Math.abs(r.off / r.offN) * 1000)} ms ${r.off > 0 ? 'late' : 'early'} on average` : '';
 function showScore() {
-  const text = $('mode').value === 'listen' || !(run.due || run.wrong) ? '' : `${run.ok}/${run.due} right · ${run.wrong} wrong${timing(run)}`;
+  const text = $('mode').value === 'listen' || hearingTake() || !(run.due || run.wrong) ? '' : `${run.ok}/${run.due} right · ${run.wrong} wrong${timing(run)}`;
   if ($('score').textContent !== text) $('score').textContent = text;
 }
 // End of one run (song end or one loop pass): keep its result next to the live score.
 // A whole book piece played in Play along at full speed with every track on also counts toward the book.
 function finishRun(atEnd) {
-  if ($('mode').value === 'listen') return;
+  if ($('mode').value === 'listen' || hearingTake()) return;
   settle(run, loop.b ?? clock);
+  if (take.length) { lastTake = take.sort((a, b) => a.time - b.time); take = []; $('hearTake').disabled = false; }
   if (!run.due) return;
   const pct = Math.round(100 * run.ok / run.due);
   const counts = bookPiece && atEnd && run.whole && $('mode').value === 'flow' && +$('speed').value >= 1 && enabled.size === song.tracks.length;
-  $('lastScore').textContent = `Last run: ${pct}% right · ${run.wrong} wrong${timing(run)}${counts && pct >= PASS ? ' · Passed!' : ''}`;
+  let msg = `Last run: ${pct}% right · ${run.wrong} wrong${timing(run)}${counts && pct >= PASS ? ' · Passed!' : ''}`;
+  // speed trainer: a clean pass (90%+) speeds the next one up by 5%, up to 100%
+  const speed = +$('speed').value;
+  if ($('trainer').checked && $('mode').value === 'flow' && pct >= PASS && speed < 1) {
+    $('speed').value = Math.min(1, Math.round((speed + 0.05) * 100) / 100); showSpeed();
+    msg += ` · speed up to ${Math.round($('speed').value * 100)}%`;
+  }
+  $('lastScore').textContent = msg;
+  showErrors([...run.misses, ...run.wrongs]);
   if (counts) saveBest(bookPiece, pct);
 }
+
+// ---------- trouble spots ----------
+// Bars with misses or wrong keys in the last run: red on the strip under the seek bar (darker = more),
+// and Practise worst bar loops the one with the most.
+const barOf = t => { const b = song.bars; let i = 0; while (i + 1 < b.length && b[i + 1] <= t + 1e-6) i++; return i; };
+const barEnd = i => song.bars[i + 1] ?? end;
+function showErrors(times) {
+  const count = new Map();
+  for (const t of times) { const i = barOf(t); count.set(i, (count.get(i) || 0) + 1); }
+  errorsByBar = [...count].sort((a, b) => b[1] - a[1]);
+  const max = errorsByBar[0]?.[1] || 1, pct = t => (100 * Math.max(0, t) / end).toFixed(2) + '%';
+  $('heat').style.background = errorsByBar.length
+    ? `linear-gradient(to right, ${[...count].sort((a, b) => a[0] - b[0]).map(([i, n]) =>
+        `transparent ${pct(song.bars[i])}, rgba(239,68,68,${(0.35 + 0.65 * n / max).toFixed(2)}) ${pct(song.bars[i])} ${pct(barEnd(i))}, transparent ${pct(barEnd(i))}`).join(', ')})`
+    : '';
+  $('worstBar').hidden = !errorsByBar.length;
+}
+$('worstBar').onclick = e => {
+  e.currentTarget.blur();
+  const i = errorsByBar[0]?.[0];
+  if (i === undefined) return;
+  loop = { a: song.bars[i], b: barEnd(i) }; showLoop(); seek(loop.a);
+};
+
+// ---------- your last run ----------
+const hearingTake = () => !!(lastTake && $('hearTake').checked);
+$('hearTake').onchange = e => { e.target.blur(); if (song) seek(clock); };
 
 // ---------- sound: the piano's own speakers (Web MIDI out) or the browser ----------
 // One browser sound: freq Hz, volume, seconds. All go through `bus` so silence() can cut them together.
@@ -278,8 +332,8 @@ function silence() {
 }
 
 // ---------- loading songs ----------
-async function load(name, buffer) {
-  try {
+// File -> song (not opened yet). Throws if it can't be read.
+async function parseSong(name, buffer) {
     if (/\.midi?$/i.test(name)) {
       const midi = new Midi(buffer), tracks = midi.tracks.filter(t => t.notes.length && !t.instrument.percussion);
       const notes = tracks.flatMap((t, i) => t.notes.map(n => ({ midi: n.midi, time: n.time, duration: n.duration, velocity: n.velocity, track: i })));
@@ -288,19 +342,25 @@ async function load(name, buffer) {
       applyPedal(notes, pedal);
       // shortcut: the metronome follows the first time signature only (tempo changes are followed)
       const [bar, beatType] = midi.header.timeSignatures[0]?.timeSignature ?? [4, 4];
-      setSong(name, {
+      return {
         tracks: tracks.map((t, i) => ({ name: t.name || t.instrument.name || `Track ${i + 1}` })),
         notes: notes.sort((a, b) => a.time - b.time || a.midi - b.midi),
         pedal, bar, beat: i => midi.header.ticksToSeconds(i * midi.header.ppq * 4 / (beatType || 4)),
-      });
+        bpm: midi.header.tempos[0]?.bpm,
+      };
     } else if (/\.(musicxml|xml|mxl)$/i.test(name)) {
       const xml = /\.mxl$/i.test(name) ? await unzipMxl(buffer) : new TextDecoder().decode(buffer);
       const doc = new DOMParser().parseFromString(xml, 'application/xml');
       if (doc.querySelector('parsererror')) throw new Error('not valid MusicXML');
       const s = parseMusicXML(doc);
       s.xml = xml; // kept for the score view
-      setSong(name, s);
-    } else throw new Error('use a .mid, .midi, .musicxml, .xml or .mxl file');
+      return s;
+    }
+    throw new Error('use a .mid, .midi, .musicxml, .xml or .mxl file');
+}
+async function load(name, buffer) {
+  try {
+    setSong(name, await parseSong(name, buffer));
     return true;
   } catch (e) {
     alert(`Could not open ${name}: ${e.message}`);
@@ -392,14 +452,30 @@ async function stepPiece(dir) {
   const pieces = await bookPieces(), next = pieces[pieces.findIndex(p => p.name === bookPiece) + dir];
   if (next) openBookPiece(next);
 }
+// Flag pieces that look badly recognised (few notes per bar) or can't be read, to compare with the printed page.
+async function needsCheck(name, buffer) {
+  try { const s = await parseSong(name, buffer); return !!s.bars?.length && s.notes.length / s.bars.length < 1.5; } catch { return true; }
+}
 async function showBook() {
-  const pieces = await bookPieces(), passed = pieces.filter(e => e.best >= PASS).length;
-  $('bookProgress').textContent = pieces.length ? `${passed} of ${pieces.length} passed` : '';
-  $('bookList').replaceChildren(...pieces.map(e => songRow(e.name, () => openBookPiece(e), async () => {
-    if (!confirm(`Remove ${pieceLabel(e.name)} from the book?`)) return;
-    await songStore('readwrite', s => s.delete(e.name), 'book');
-    showBook();
-  }, `${pieceLabel(e.name)}${e.best === undefined ? '' : e.best >= PASS ? ` – passed (${e.best}%)` : ` – best ${e.best}%`}`)));
+  for (const e of await bookPieces()) if (e.check === undefined) { // pages added before this check existed: check them once
+    e.check = await needsCheck(e.name, e.buffer);
+    await songStore('readwrite', s => s.put(e), 'book').catch(() => {});
+  }
+  const pieces = await bookPieces(), passed = pieces.filter(e => e.best >= PASS).length, flagged = pieces.filter(e => e.check).length;
+  $('bookProgress').textContent = pieces.length ? `${passed} of ${pieces.length} passed${flagged ? ` · ${flagged} to check` : ''}` : '';
+  $('bookList').replaceChildren(...pieces.map(e => {
+    const li = songRow(e.name, () => openBookPiece(e), async () => {
+      if (!confirm(`Remove ${pieceLabel(e.name)} from the book?`)) return;
+      await songStore('readwrite', s => s.delete(e.name), 'book');
+      showBook();
+    }, `${pieceLabel(e.name)}${e.best === undefined ? '' : e.best >= PASS ? ` – passed (${e.best}%)` : ` – best ${e.best}%`}${e.check ? ' – needs checking' : ''}`);
+    const flag = document.createElement('button'); // "needs checking": compare it with the printed page, fix it, then mark it OK
+    flag.textContent = e.check ? 'Mark OK' : 'Flag';
+    flag.setAttribute('aria-label', `${e.check ? 'Mark as checked' : 'Flag as needs checking'}: ${pieceLabel(e.name)}`);
+    flag.onclick = async () => { e.check = !e.check; await songStore('readwrite', s => s.put(e), 'book'); showBook(); };
+    li.insertBefore(flag, li.lastChild);
+    return li;
+  }));
   if (!pieces.length) $('bookList').append(note('No pages yet. Use "Add pages…" and pick the files you converted (you can select many at once).'));
 }
 // A finished run of a book piece: keep the best score.
@@ -415,7 +491,8 @@ $('bookFiles').onchange = async e => {
   // shortcut: a re-added page replaces the old one and its best score; keep scores if re-converting pages becomes common
   for (const f of files) {
     const buffer = await f.arrayBuffer();
-    await songStore('readwrite', s => s.put({ name: f.name, buffer }), 'book').catch(err => alert(`Could not add ${f.name}: ${err.message}`));
+    const check = await needsCheck(f.name, buffer);
+    await songStore('readwrite', s => s.put({ name: f.name, buffer, check }), 'book').catch(err => alert(`Could not add ${f.name}: ${err.message}`));
   }
   showBook();
 };
@@ -445,16 +522,20 @@ function setSong(name, s) {
   s.tracks.forEach((t, i) => {
     const ns = s.notes.filter(n => n.track === i);
     t.left = /left/i.test(t.name) || (!/right/i.test(t.name) && ns.reduce((a, n) => a + n.midi, 0) / ns.length < 60);
-    if (!ns.some(n => n.finger)) autoFinger(ns, t.left);
+    autoFinger(ns, t.left); // fills in only the notes without a finger number
   });
+  s.bars ??= s.clicks.filter(c => c.accent && c.time >= 0).map(c => c.time); // MIDI: bars from the time signature
+  if (!s.bars.length) s.bars = [0];
+  s.bpm ??= s.spq ? 60 / s.spq : 120;
   loop = {}; showLoop(); $('lastScore').textContent = '';
+  lastTake = null; $('hearTake').checked = false; $('hearTake').disabled = true; showErrors([]); showSpeed();
   enabled.clear(); s.tracks.forEach((_, i) => enabled.add(i));
   $('title').textContent = name.replace(/\.\w+$/, '');
   $('tracks').replaceChildren('You play:', ...s.tracks.map((t, i) => {
     const label = document.createElement('label');
     label.innerHTML = `<input type="checkbox" checked><i style="background:${COLORS[i % COLORS.length]}"></i>`;
     label.append(t.name); // text node: names come from the file
-    label.firstChild.onchange = e => { e.target.checked ? enabled.add(i) : enabled.delete(i); buildSteps(); };
+    label.firstChild.onchange = e => { e.target.checked ? enabled.add(i) : enabled.delete(i); e.target.blur(); buildSteps(); };
     return label;
   }));
   $('seek').max = end;
@@ -466,8 +547,15 @@ function setSong(name, s) {
 }
 
 // ---------- piano input (Web MIDI) ----------
-function noteOn(m) { held.add(m); pressed.add(m); judge(m); }
-function noteOff(m) { held.delete(m); }
+function noteOn(m) {
+  held.add(m); pressed.add(m); judge(m);
+  if (song && playing && $('mode').value !== 'listen' && !hearingTake()) takeOpen.set(m, clock); // record your run
+}
+function noteOff(m) {
+  held.delete(m);
+  const t = takeOpen.get(m);
+  if (t !== undefined) { takeOpen.delete(m); take.push({ midi: m, time: t, duration: Math.max(0.05, clock - t) }); }
+}
 
 async function connectMidi() {
   const status = $('midiStatus');
@@ -584,6 +672,22 @@ function followScore() {
   } catch (e) { console.warn('score cursor', e); stops = []; }
 }
 
+// Tap a bar in the score to jump to it. While the loop waits for its end (Loop tapped once), the tapped bar ends it.
+$('osmd').addEventListener('click', e => {
+  if (!osmd || !stops.length || !song?.spq) return;
+  try {
+    const gs = osmd.GraphicSheet, p = gs.svgToOsmd(gs.domToSvg({ x: e.clientX, y: e.clientY }));
+    const inside = m => { const b = m?.PositionAndShape, a = b?.AbsolutePosition;
+      return a && p.x >= a.x + b.BorderLeft && p.x <= a.x + b.BorderRight && p.y >= a.y + b.BorderTop && p.y <= a.y + b.BorderBottom; };
+    const hit = gs.MeasureList.flat().find(inside);
+    if (!hit) return;
+    const sm = hit.parentSourceMeasure, start = sm.AbsoluteTimestamp.RealValue * 4 * song.spq;
+    const stop = start + sm.Duration.RealValue * 4 * song.spq;
+    if (loop.a !== undefined && loop.b === undefined && stop > loop.a + 0.5) { loop.b = Math.min(stop, end); showLoop(); seek(loop.a); }
+    else seek(start);
+  } catch (err) { console.warn('score tap', err); }
+});
+
 // ---------- controls ----------
 $('file').onchange = e => { const f = e.target.files[0]; if (f) openFile(f); e.target.value = ''; };
 $('libraryBtn').onclick = showLibrary;
@@ -622,10 +726,27 @@ $('out').onchange = e => { outPicked = true; silence(); e.target.blur(); };
 $('metro').onchange = e => e.target.blur();
 addEventListener('pagehide', silence); // a reload mid-song would otherwise leave notes stuck on the piano
 $('mode').onchange = () => song && seek(clock);
-$('speed').oninput = e => { $('speedOut').textContent = Math.round(e.target.value * 100) + '%'; };
+// Speed as a percentage and as beats per minute (the song's tempo times the speed).
+function showSpeed() { const v = +$('speed').value; $('speedOut').textContent = `${Math.round(v * 100)}%${song ? ` · ${Math.round(song.bpm * v)} BPM` : ''}`; }
+$('speed').oninput = showSpeed;
+$('trainer').onchange = e => e.target.blur();
 $('seek').addEventListener('pointerdown', () => { scrubbing = true; });
 $('seek').oninput = e => seek(+e.target.value);
-addEventListener('keydown', e => { if (e.code === 'Space' && e.target === document.body) { e.preventDefault(); setPlaying(!playing); } });
+addEventListener('keydown', e => {
+  if (e.code === 'Space' && e.target === document.body) { e.preventDefault(); setPlaying(!playing); return; }
+  // shortcuts: L / R / B = left hand, right hand, both; arrows = 5 s back / on; [ and ] = loop start / end
+  if (!song || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input, select, textarea')) return;
+  const hand = { KeyL: t => t.left, KeyR: t => !t.left, KeyB: () => true }[e.code];
+  if (hand) {
+    const pick = song.tracks.map((t, i) => hand(t) ? i : -1).filter(i => i >= 0);
+    if (!pick.length) return;
+    enabled.clear(); pick.forEach(i => enabled.add(i));
+    $('tracks').querySelectorAll('input').forEach((c, i) => { c.checked = enabled.has(i); });
+    buildSteps();
+  } else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') { e.preventDefault(); seek(clock + (e.code === 'ArrowLeft' ? -5 : 5)); }
+  else if (e.code === 'BracketLeft') { loop = { a: Math.max(0, clock) }; showLoop(); }
+  else if (e.code === 'BracketRight' && loop.a !== undefined && clock > loop.a + 0.5) { loop.b = Math.min(clock, end); showLoop(); seek(loop.a); }
+});
 addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) openFile(f); });
 addEventListener('resize', layout);

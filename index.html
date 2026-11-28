@@ -34,9 +34,12 @@
       </select>
     </label>
     <label>Speed <input id="speed" type="range" min="0.25" max="1.5" step="0.05" value="1"> <output id="speedOut">100%</output></label>
+    <label title="After each loop pass with 90% or more right, speed goes up 5%, up to 100%"><input id="trainer" type="checkbox"> Speed trainer</label>
     <label><input id="sound" type="checkbox" checked> App plays other parts</label>
     <label>Sound from <select id="out"><option value="">Browser</option></select></label>
     <label><input id="metro" type="checkbox"> Metronome</label>
+    <span id="beat" aria-hidden="true"></span>
+    <label title="Play back what you played in your last run, with the other parts"><input id="hearTake" type="checkbox" disabled> Hear my last run</label>
     <span id="midiStatus" role="status"></span>
     <button id="update" hidden>Update available – tap to refresh</button>
   </header>
@@ -48,7 +51,11 @@
     <span id="tracks"></span>
     <span id="score"></span>
     <span id="lastScore" aria-live="polite"></span>
-    <input id="seek" type="range" min="0" max="1" step="0.01" value="0" aria-label="Song position" disabled>
+    <div id="seekWrap">
+      <input id="seek" type="range" min="0" max="1" step="0.01" value="0" aria-label="Song position" disabled>
+      <div id="heat" title="Red: bars with mistakes in your last run"></div>
+    </div>
+    <button id="worstBar" hidden>Practise worst bar</button>
     <span id="time"></span>
   </div>
 

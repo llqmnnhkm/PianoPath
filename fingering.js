@@ -6,14 +6,21 @@
 const WHITE = [0, 0.5, 1, 1.5, 2, 3, 3.5, 4, 4.5, 5, 5.5, 6]; // semitone -> white-key place in the octave, black keys halfway
 export const whitePos = m => Math.floor(m / 12) * 7 + WHITE[m % 12];
 
-// notes: one hand's notes in time order. left: the left hand (its finger 5 is the low one). Sets n.finger.
+// notes: one hand's notes in time order. left: the left hand (its finger 5 is the low one).
+// Sets n.finger on notes that have none; finger numbers already there (from the score) are kept and fix the hand's place.
 export function autoFinger(notes, left) {
   const chords = [];
   for (const n of notes) { const c = chords.at(-1); if (c && n.time - c[0].time < 0.05) c.push(n); else chords.push([n]); }
   const span = ns => { const w = ns.map(n => whitePos(n.midi)); return [Math.min(...w), Math.max(...w)]; };
-  const set = (n, k) => { n.finger = String(left ? 5 - k : k + 1); }; // k = 0 for the lowest finger
+  const set = (n, k) => { if (!n.finger) n.finger = String(left ? 5 - Math.max(0, Math.min(4, k)) : Math.max(0, Math.min(4, k)) + 1); }; // k = 0: lowest finger
   let p = null; // white-key place under the lowest finger
   for (let i = 0; i < chords.length; i++) {
+    const given = chords[i].find(n => n.finger >= 1 && n.finger <= 5); // the score's own number for this chord
+    if (given) {
+      p = Math.floor(whitePos(given.midi)) - (left ? 5 - given.finger : given.finger - 1);
+      for (const n of chords[i]) set(n, Math.floor(whitePos(n.midi) - p));
+      continue;
+    }
     let [lo, hi] = span(chords[i]);
     if (hi - lo > 4) { // a chord wider than the hand: spread the fingers over it
       for (const n of chords[i]) set(n, Math.round((whitePos(n.midi) - lo) / (hi - lo) * 4));
