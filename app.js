@@ -459,7 +459,9 @@ const partsOf = new WeakMap(); // a piece's first page -> all its pages
 async function bookPieces() {
   const pieces = [];
   for (const e of await bookEntries()) {
-    if (/\(continued\)\s*$/i.test(e.title ?? '') && pieces.length) partsOf.get(pieces.at(-1)).push(e);
+    // joined only to the page right before it: if that page is missing, so is the start of this piece
+    const prev = pieces.at(-1) && partsOf.get(pieces.at(-1)).at(-1);
+    if (/\(continued\)\s*$/i.test(e.title ?? '') && prev && pageOf(e.name)[0] - pageOf(prev.name)[0] <= 1) partsOf.get(pieces.at(-1)).push(e);
     else { pieces.push(e); partsOf.set(e, [e]); }
   }
   return pieces;
