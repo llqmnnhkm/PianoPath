@@ -229,7 +229,7 @@ function setPlaying(on) {
     audio ??= new AudioContext(); audio.resume(); // browsers only allow audio after a click
     if (clock >= end) seek(-leadIn);
   } else if (clock <= end) silence(); // the auto-stop after the song end lets the last pedalled chord ring out
-  $('play').textContent = playing ? 'Pause' : 'Play';
+  $('play').firstChild.textContent = playing ? 'Pause' : 'Play';
 }
 
 // ---------- score ----------
@@ -710,18 +710,18 @@ $('restart').onclick = () => seek(-leadIn);
 const mmss = t => { t = Math.round(t * 10) / 10; const s = (t % 60).toFixed(t % 1 ? 1 : 0); return `${Math.floor(t / 60)}:${s.padStart(t % 1 ? 4 : 2, '0')}`; };
 const parseTime = text => { const m = /^\s*(?:(\d+):)?(\d+(?:\.\d+)?)\s*$/.exec(text); return m ? +(m[1] || 0) * 60 + +m[2] : null; };
 function showLoop() {
-  $('loop').textContent = loop.b !== undefined ? 'Stop loop' : loop.a !== undefined ? 'Loop: tap at the end' : 'Loop';
+  $('loop').firstChild.textContent = loop.b !== undefined ? 'Stop loop' : loop.a !== undefined ? 'Loop: tap at the end' : 'Loop';
   $('loopA').value = loop.a !== undefined ? mmss(loop.a) : '';
   $('loopB').value = loop.b !== undefined ? mmss(loop.b) : '';
 }
 // Loop button: first tap marks the start (A), second tap the end (B) and jumps back to A, third tap stops looping.
-$('loop').onclick = e => {
+function tapLoop() {
   if (loop.b !== undefined) loop = {};
   else if (loop.a === undefined) loop = { a: Math.max(0, clock) };
   else if (Math.min(clock, end) > loop.a + 0.5) { loop.b = Math.min(clock, end); seek(loop.a); }
   showLoop();
-  e.currentTarget.blur(); // so Space goes back to play/pause
-};
+}
+$('loop').onclick = e => { tapLoop(); e.currentTarget.blur(); }; // blur: so Space goes back to play/pause
 // Or type the times: both boxes filled in = loop between them (either order); a box left empty or unreadable is ignored.
 function typedLoop() {
   const clamp = t => Math.max(0, Math.min(t, end));
@@ -746,10 +746,13 @@ $('seek').addEventListener('pointerdown', () => { scrubbing = true; });
 $('seek').oninput = e => seek(+e.target.value);
 addEventListener('keydown', e => {
   if (e.code === 'Space' && e.target === document.body) { e.preventDefault(); setPlaying(!playing); return; }
-  // shortcuts: L / R / B = left hand, right hand, both; arrows = 5 s back / on; [ and ] = loop start / end
+  // shortcuts: P play / pause, S restart, O loop; L / R / B = left hand, right hand, both; arrows = 5 s back / on; [ and ] = loop start / end
   if (!song || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input, select, textarea')) return;
   const hand = { KeyL: t => t.left, KeyR: t => !t.left, KeyB: () => true }[e.code];
-  if (hand) {
+  if (e.code === 'KeyP') setPlaying(!playing);
+  else if (e.code === 'KeyS') seek(-leadIn);
+  else if (e.code === 'KeyO') tapLoop();
+  else if (hand) {
     const pick = song.tracks.map((t, i) => hand(t) ? i : -1).filter(i => i >= 0);
     if (!pick.length) return;
     enabled.clear(); pick.forEach(i => enabled.add(i));

@@ -16,6 +16,7 @@ button, select, .btn {
 }
 button:hover:not(:disabled), .btn:hover { background: #313642; }
 button:disabled { opacity: .4; cursor: default; }
+button small { font-size: 11px; color: #9aa3b2; } /* keyboard shortcut */
 :focus-visible { outline: 2px solid #60a5fa; outline-offset: 2px; }
 #midiStatus { margin-left: auto; color: #9aa3b2; }
 #update { background: #2563eb; border-color: #3b82f6; }
