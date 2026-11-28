@@ -27,7 +27,8 @@ export function cloudPut(kind, e) {
 }
 export const cloudDelete = (kind, name) => fs.deleteDoc(ref(kind, name));
 export async function cloudAll(kind) {
-  const snap = await fs.getDocs(fs.collection(store, 'users', uid, kind));
+  // from the server, never the offline cache: an empty answer while offline would look like everything was deleted
+  const snap = await fs.getDocsFromServer(fs.collection(store, 'users', uid, kind));
   return snap.docs.map(d => {
     const e = d.data(), b = e.buffer.toUint8Array();
     return { ...e, buffer: b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) };

@@ -68,7 +68,7 @@ Notes:
 
 ### Sync between devices (optional)
 
-With a Firebase project set up, a **Sign in** button appears. Each person signs in with their own Google account, and My songs, the Book and best scores are copied to that account and onto every device they sign in on. Each account sees only its own songs and book: to use a book, each person converts their own copy. Delete pieces while you're signed in, or they come back at the next sign-in. On a shared computer, the first person to sign in gets the pieces added before anyone signed in.
+With a Firebase project set up, a **Sign in** button appears. Each person signs in with their own Google account, and My songs, the Book and best scores are copied to that account and onto every device they sign in on. Each account sees only its own songs and book: to use a book, each person converts their own copy. Add, re-add or delete pieces while you're signed in. Otherwise a deleted piece comes back at the next sign-in, and a re-added (fixed) page is replaced by the account's old copy. On a shared computer, the first person to sign in gets the pieces added before anyone signed in.
 
 Setting it up (once, about 10 minutes):
 
