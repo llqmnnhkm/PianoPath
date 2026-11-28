@@ -383,6 +383,14 @@ async function openBookPiece(e) {
   if (!await load(e.name, e.buffer)) return;
   bookPiece = e.name;
   $('title').textContent = `${$('bookTitle').value} – ${pieceLabel(e.name)}`;
+  const pieces = await bookPieces(), i = pieces.findIndex(p => p.name === e.name);
+  $('prevPiece').hidden = $('nextPiece').hidden = false;
+  $('prevPiece').disabled = i <= 0; $('nextPiece').disabled = i < 0 || i >= pieces.length - 1;
+}
+// Previous / Next beside the title: the neighbouring piece in page order.
+async function stepPiece(dir) {
+  const pieces = await bookPieces(), next = pieces[pieces.findIndex(p => p.name === bookPiece) + dir];
+  if (next) openBookPiece(next);
 }
 async function showBook() {
   const pieces = await bookPieces(), passed = pieces.filter(e => e.best >= PASS).length;
@@ -411,6 +419,8 @@ $('bookFiles').onchange = async e => {
   }
   showBook();
 };
+$('prevPiece').onclick = e => { e.currentTarget.blur(); stepPiece(-1); };
+$('nextPiece').onclick = e => { e.currentTarget.blur(); stepPiece(1); };
 $('bookNext').onclick = async () => {
   const next = (await bookPieces()).find(e => !(e.best >= PASS));
   if (!next) return alert('Every piece in the book is passed. Well done!');
@@ -422,6 +432,7 @@ function setSong(name, s) {
   s.notes = s.notes.filter(n => n.midi >= LOW && n.midi <= HIGH);
   if (!s.notes.length) throw new Error('no piano notes found in this file');
   song = s; bookPiece = null; // openBookPiece sets it again after loading
+  $('prevPiece').hidden = $('nextPiece').hidden = true;
   end = s.notes.reduce((e, n) => Math.max(e, n.time + n.duration), 0);
   // metronome clicks: one bar of count-in before 0, then every beat; the lead-in is long enough for that bar
   const bar = s.bar || 4, beat = s.beat?.(1) > s.beat?.(0) ? s.beat : i => i * 0.5, d = beat(1) - beat(0);

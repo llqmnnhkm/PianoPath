@@ -31,7 +31,7 @@ Notes:
 - **Book** (its own button next to Library): for working through a method book you own, page by page. Convert the pages yourself (for example with Audiveris), then tap **Add pages…** and select all the files at once.
   - Files named `page 034.mxl`, or `page 034.mvt2.mxl` for a page's second piece, are listed in page order. Other names are listed after them.
   - You **pass** a piece by playing it from the start in **Play along**, at 100% speed, with every track ticked, and getting at least 90% right. Each piece shows your best score.
-  - **Next piece** opens the first piece you haven't passed yet. Give the book a title in the **Title** box.
+  - **Next piece** opens the first piece you haven't passed yet. While a book piece is open, **Previous** and **Next** beside its title move to the neighbouring pieces in page order. Give the book a title in the **Title** box.
   - Like My songs, the book stays in this browser on this device only. Never upload a copyrighted book's pages to `songs/`.
 - **PianoPath songs:** files in this repo's [`songs/`](songs) folder. They show up on every device. To add one, go to the folder on GitHub, choose **Add file → Upload files**, then commit. The repo is public, so only upload songs you're allowed to share, such as public-domain pieces or your own arrangements.
 
