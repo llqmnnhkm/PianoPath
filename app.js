@@ -1,5 +1,6 @@
 import { Midi } from 'https://esm.sh/@tonejs/midi@2.0.28';
 import { parseMusicXML, unzipMxl } from './musicxml.js';
+import { applyPedal } from './pedal.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('stage'), ctx = canvas.getContext('2d');
@@ -108,7 +109,7 @@ function frame(now) {
     clock = next;
     for (; soundIdx < song.notes.length && song.notes[soundIdx].time <= clock; soundIdx++) {
       const n = song.notes[soundIdx];
-      if ($('mode').value === 'listen' || ($('sound').checked && !enabled.has(n.track))) tone(n.midi, n.duration / speed);
+      if ($('mode').value === 'listen' || ($('sound').checked && !enabled.has(n.track))) tone(n.midi, (n.sound ?? n.duration) / speed);
     }
     if (clock > end + 1) setPlaying(false);
     if (!scrubbing) $('seek').value = clock;
@@ -148,7 +149,8 @@ function tone(m, dur) {
   if (!audio) return;
   const t = audio.currentTime, o = audio.createOscillator(), g = audio.createGain();
   o.type = 'triangle'; o.frequency.value = 440 * 2 ** ((m - 69) / 12);
-  g.gain.setValueAtTime(0.15, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur + 0.4);
+  // low per-note volume so ~16 notes at once stay under 1.0 and don't crackle
+  g.gain.setValueAtTime(0.06, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur + 0.4);
   o.connect(g).connect(audio.destination); o.start(t); o.stop(t + dur + 0.4);
 }
 
@@ -156,11 +158,13 @@ function tone(m, dur) {
 async function load(name, buffer) {
   try {
     if (/\.midi?$/i.test(name)) {
-      const tracks = new Midi(buffer).tracks.filter(t => t.notes.length && !t.instrument.percussion);
+      const midi = new Midi(buffer), tracks = midi.tracks.filter(t => t.notes.length && !t.instrument.percussion);
+      const notes = tracks.flatMap((t, i) => t.notes.map(n => ({ midi: n.midi, time: n.time, duration: n.duration, track: i })));
+      // the pedal is often recorded on one hand's track only, but it holds both hands
+      applyPedal(notes, midi.tracks.flatMap(t => t.controlChanges[64] || []));
       setSong(name, {
         tracks: tracks.map((t, i) => ({ name: t.name || t.instrument.name || `Track ${i + 1}` })),
-        notes: tracks.flatMap((t, i) => t.notes.map(n => ({ midi: n.midi, time: n.time, duration: n.duration, track: i })))
-          .sort((a, b) => a.time - b.time || a.midi - b.midi),
+        notes: notes.sort((a, b) => a.time - b.time || a.midi - b.midi),
       });
     } else if (/\.(musicxml|xml|mxl)$/i.test(name)) {
       const xml = /\.mxl$/i.test(name) ? await unzipMxl(buffer) : new TextDecoder().decode(buffer);

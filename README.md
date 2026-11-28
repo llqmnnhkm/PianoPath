@@ -1,4 +1,4 @@
-# 🎹 PianoPath
+﻿# 🎹 PianoPath
 
 A falling-notes piano tutor that runs in the browser. Connect your digital piano with a USB cable. Notes drop toward the keyboard and show which key to press. In **Wait for me** mode the song pauses until you play the right key or chord.
 
@@ -52,7 +52,7 @@ python -m http.server 8000
 
 Then open http://localhost:8000. Web MIDI works on `localhost` and HTTPS only.
 
-The parser test is at http://localhost:8000/test/test.html and should show three `PASS` lines.
+The parser test is at http://localhost:8000/test/test.html and should show four `PASS` lines.
 
 ## Known limits
 
