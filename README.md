@@ -37,6 +37,7 @@ Notes:
 - **Updates:** when a new version is published, an **Update available** button appears. Tap it to refresh. There's no need to close the app.
 - **Wait for me:** the notes stop at the red line until you press every key of that chord.
 - **Play along:** the song keeps going.
+- **Listen:** the app plays the whole song, including your parts, so you can hear how it should sound before you practise.
 - **Speed:** slow a song down to learn it, then speed it back up.
 - **Keyboard colours:** green means correct and held. Amber means a key that isn't in the song right now. A track's colour means press this key now.
 - Press **Space** to play or pause. Drag the bar to jump around the song.

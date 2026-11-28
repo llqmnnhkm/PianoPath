@@ -108,7 +108,7 @@ function frame(now) {
     clock = next;
     for (; soundIdx < song.notes.length && song.notes[soundIdx].time <= clock; soundIdx++) {
       const n = song.notes[soundIdx];
-      if ($('sound').checked && !enabled.has(n.track)) tone(n.midi, n.duration / speed);
+      if ($('mode').value === 'listen' || ($('sound').checked && !enabled.has(n.track))) tone(n.midi, n.duration / speed);
     }
     if (clock > end + 1) setPlaying(false);
     if (!scrubbing) $('seek').value = clock;
