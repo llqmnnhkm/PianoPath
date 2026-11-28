@@ -359,9 +359,9 @@ async function parseSong(name, buffer) {
     }
     throw new Error('use a .mid, .midi, .musicxml, .xml or .mxl file');
 }
-async function load(name, buffer) {
+async function load(name, buffer, piece = null) { // piece: the book entry, when opening one from the book
   try {
-    setSong(name, await parseSong(name, buffer));
+    setSong(name, await parseSong(name, buffer), piece);
     return true;
   } catch (e) {
     alert(`Could not open ${name}: ${e.message}`);
@@ -451,10 +451,10 @@ async function bookPieces() {
   const all = await songStore('readonly', s => s.getAll(), 'book').catch(() => []);
   return all.sort((a, b) => { const [p, k] = pageOf(a.name), [q, l] = pageOf(b.name); return p - q || k - l || a.name.localeCompare(b.name); });
 }
+const pieceTitle = e => `${$('bookTitle').value} – ${pieceLabel(e.name)}${e.title ? ` · ${e.title}` : ''}`;
 async function openBookPiece(e) {
-  if (!await load(e.name, e.buffer)) return;
-  bookPiece = e.name;
-  $('title').textContent = `${$('bookTitle').value} – ${pieceLabel(e.name)}`;
+  if (!await load(e.name, e.buffer, e)) return;
+  $('title').textContent = pieceTitle(e);
   const pieces = await bookPieces(), i = pieces.findIndex(p => p.name === e.name);
   $('prevPiece').hidden = $('nextPiece').hidden = false;
   $('prevPiece').disabled = i <= 0; $('nextPiece').disabled = i < 0 || i >= pieces.length - 1;
@@ -480,7 +480,7 @@ async function showBook() {
       if (!confirm(`Remove ${pieceLabel(e.name)} from the book?`)) return;
       await drop('book', e.name);
       showBook();
-    }, `${pieceLabel(e.name)}${e.best === undefined ? '' : e.best >= PASS ? ` – passed (${e.best}%)` : ` – best ${e.best}%`}${e.check ? ' – needs checking' : ''}`);
+    }, `${pieceLabel(e.name)}${e.title ? ` · ${e.title}` : ''}${e.best === undefined ? '' : e.best >= PASS ? ` – passed (${e.best}%)` : ` – best ${e.best}%`}${e.check ? ' – needs checking' : ''}`);
     const flag = document.createElement('button'); // "needs checking": compare it with the printed page, fix it, then mark it OK
     flag.textContent = e.check ? 'Mark OK' : 'Flag';
     flag.setAttribute('aria-label', `${e.check ? 'Mark as checked' : 'Flag as needs checking'}: ${pieceLabel(e.name)}`);
@@ -508,6 +508,18 @@ $('bookFiles').onchange = async e => {
   }
   showBook();
 };
+// Your own title and notes for a book page, in a panel beside the score; saved with the piece (and synced when signed in).
+function showNotes(e) {
+  $('pageNotes').hidden = !e; // set before the score is drawn, so it is laid out in the width that's left
+  $('pageTitle').value = e?.title ?? ''; $('pageTips').value = e?.tips ?? '';
+}
+$('pageTitle').onchange = $('pageTips').onchange = async () => {
+  const e = bookPiece && await songStore('readonly', s => s.get(bookPiece), 'book');
+  if (!e) return;
+  e.title = $('pageTitle').value.trim(); e.tips = $('pageTips').value;
+  await keep('book', e);
+  if (bookPiece === e.name) $('title').textContent = pieceTitle(e); // still on this piece (Next may have been tapped)
+};
 $('prevPiece').onclick = e => { e.currentTarget.blur(); stepPiece(-1); };
 $('nextPiece').onclick = e => { e.currentTarget.blur(); stepPiece(1); };
 $('bookNext').onclick = async () => {
@@ -517,10 +529,11 @@ $('bookNext').onclick = async () => {
 };
 $('bookBtn').onclick = async () => { await showBook(); if (!$('book').open) $('book').showModal(); };
 
-function setSong(name, s) {
+function setSong(name, s, piece) {
   s.notes = s.notes.filter(n => n.midi >= LOW && n.midi <= HIGH);
   if (!s.notes.length) throw new Error('no piano notes found in this file');
-  song = s; bookPiece = null; // openBookPiece sets it again after loading
+  song = s; bookPiece = piece?.name ?? null;
+  showNotes(piece);
   $('prevPiece').hidden = $('nextPiece').hidden = true;
   end = s.notes.reduce((e, n) => Math.max(e, n.time + n.duration), 0);
   // metronome clicks: one bar of count-in before 0, then every beat; the lead-in is long enough for that bar

@@ -50,7 +50,14 @@ dialog input:not([type]) { background: #0f1115; color: inherit; border: 1px soli
 canvas { width: 100%; height: 100%; display: block; touch-action: none; }
 /* score view: the engraved score on white paper above the keyboard (its height is set in layout()) */
 #scoreView { position: absolute; top: 0; left: 0; right: 0; overflow-y: auto; background: #fff; color: #111; }
-#scoreView[hidden] { display: none; }
+#scoreView:not([hidden]) { display: flex; align-items: flex-start; }
+#scoreMain { flex: 1; min-width: 0; }
+/* book pieces: your title and notes for the page, beside the score */
+#pageNotes { width: min(320px, 35%); flex: none; position: sticky; top: 0; display: flex; flex-direction: column; gap: 8px; padding: 16px; }
+#pageNotes[hidden] { display: none; }
+#pageNotes input, #pageNotes textarea { font: inherit; color: #111; background: #f7f7f8; border: 1px solid #d4d4d8; border-radius: 6px; padding: 6px 8px; }
+#pageTitle { font-size: 17px; font-weight: 600; }
+#pageTips { min-height: 160px; resize: vertical; line-height: 1.5; }
 #scoreMsg { margin: 12px 16px; }
 #scoreMsg:empty { display: none; }
 input.time { width: 4.5em; background: #0f1115; color: inherit; border: 1px solid #3a3f4b; border-radius: 6px; padding: 5px 6px; font: inherit; font-variant-numeric: tabular-nums; }
