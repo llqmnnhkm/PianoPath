@@ -44,7 +44,10 @@ Notes:
 - **Sound from:** choose your piano to hear the app's parts on the piano itself instead of the browser. The app picks your piano automatically when it connects. Notes are played as loud or soft as the MIDI file says.
 - **Metronome:** tick it to hear a click on every beat, with the first beat of each bar higher. Every song starts with a one-bar count-in.
 - **Pedal:** when the song uses the sustain pedal, a grey **Ped** strip shows when to hold it down. It's at the left edge in Falling notes and under the staves in Sheet music.
-- **Finger numbers:** if a MusicXML score has fingering (1 = thumb … 5 = little finger), the number shows in a white circle on the falling bar, or next to the note in sheet music. MIDI files don't contain fingering.
+- **Fingers:** each hand is drawn on the keyboard as five fingers, numbered 1 (thumb) to 5 (little finger), resting on the keys they cover. The finger to press now is solid and the next one is half-solid. The number also shows in a white circle on each falling bar, or next to the note in sheet music.
+  - If a MusicXML score has fingering, the app uses it.
+  - Otherwise, including for every MIDI file, the app suggests fingering. It keeps your hand over five white keys and moves it only when the next notes don't fit. It never passes the thumb under or a finger over, so a teacher's fingering may be better for fast scales.
+  - Which hand plays a track comes from its name ("left hand") or, for MIDI, from how low its notes are.
 - **Keyboard colours:** green means correct and held. Amber means a key that isn't in the song right now. A track's colour means press this key now.
 - Press **Space** to play or pause. Drag the bar to jump around the song.
 
@@ -58,7 +61,7 @@ python -m http.server 8000
 
 Then open http://localhost:8000. Web MIDI works on `localhost` and HTTPS only.
 
-The parser test is at http://localhost:8000/test/test.html and should show six `PASS` lines.
+The parser test is at http://localhost:8000/test/test.html and should show seven `PASS` lines.
 
 ## Known limits
 

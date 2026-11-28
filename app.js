@@ -2,6 +2,7 @@ import { Midi } from 'https://esm.sh/@tonejs/midi@2.0.28';
 import { parseMusicXML, unzipMxl } from './musicxml.js';
 import { pedalSpans, applyPedal } from './pedal.js';
 import { newRun, strike, settle } from './score.js';
+import { autoFinger, whitePos } from './fingering.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('stage'), ctx = canvas.getContext('2d');
@@ -91,11 +92,13 @@ function draw() {
   else for (let m = 24; m <= HIGH; m += 12) ctx.fillRect(keys[m].x, 0, 1, kbTop); // octave guides at each C
   ctx.font = '600 11px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = sheet ? 'middle' : 'bottom';
   drawPedal(sheet);
+  const hands = new Map(); // track -> the chord that hand plays now or next
   for (const n of song?.notes || []) {
     if (n.time > clock + LOOKAHEAD) break;
     if (n.time + n.duration < clock) continue;
     const mine = enabled.has(n.track), color = COLORS[n.track % COLORS.length];
     if (mine && n.time <= clock + 0.001) active.set(n.midi, color);
+    if (mine && n.finger) { const c = hands.get(n.track); if (!c) hands.set(n.track, [n]); else if (n.time - c[0].time < 0.05) c.push(n); }
     ctx.globalAlpha = mine ? 1 : 0.3;
     (sheet ? drawSheetNote : drawBar)(n, color, mine);
   }
@@ -114,6 +117,34 @@ function draw() {
   for (const m of MIDIS) if (keys[m].black) {
     ctx.fillStyle = fill(m, '#18181b'); ctx.fillRect(keys[m].x, kbTop, keys[m].w, (H - kbTop) * 0.62);
   }
+  for (const [track, chord] of hands) drawHand(chord, COLORS[track % COLORS.length], song.tracks[track].left);
+}
+
+// The hand on the keyboard: five fingers resting on five white keys, numbered 1 (thumb) to 5.
+// The finger to press now is solid, the one coming next is half-solid, the others are faint.
+const WHITE_AT = new Map(MIDIS.filter(m => !isBlack(m)).map(m => [whitePos(m), m])); // white-key place -> midi
+function drawHand(chord, color, left) {
+  const idx = n => { const f = parseInt(n.finger); return left ? 5 - f : f - 1; }; // 0 = lowest finger
+  const a = chord.find(n => idx(n) >= 0 && idx(n) <= 4);
+  if (!a) return;
+  const low = Math.floor(whitePos(a.midi)) - idx(a), tips = [0, 1, 2, 3, 4].map(i => WHITE_AT.get(low + i));
+  const state = [];
+  for (const n of chord) { const i = idx(n); if (i >= 0 && i <= 4) { tips[i] = n.midi; state[i] = n.time <= clock + 0.001 ? 0.95 : 0.55; } }
+  const kh = H - kbTop;
+  ctx.textBaseline = 'middle';
+  tips.forEach((m, i) => {
+    if (m === undefined) return;
+    const k = keys[m], cx = k.x + k.w / 2, cy = kbTop + kh * (k.black ? 0.4 : 0.72), r = Math.min(k.w / 2 - 1, 11);
+    const thumb = left ? i === 4 : i === 0;
+    ctx.fillStyle = color; // finger: a rounded bar from the fingertip down off the keys (the thumb is shorter)
+    ctx.globalAlpha = (state[i] ?? 0.3) * 0.5; // see-through, so the key's green/amber still shows
+    ctx.beginPath(); ctx.roundRect(cx - r * 0.8, cy + (thumb ? r : 0), r * 1.6, H - cy, r * 0.8); ctx.fill();
+    ctx.globalAlpha = state[i] ?? 0.3;
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.fill();
+    ctx.globalAlpha = 1; ctx.fillStyle = '#0f1115';
+    ctx.font = `700 ${Math.round(r * 1.2)}px system-ui`; ctx.fillText(left ? 5 - i : i + 1, cx, cy + 1);
+  });
+  ctx.globalAlpha = 1; ctx.font = '600 11px system-ui'; ctx.textBaseline = 'bottom';
 }
 
 // ---------- playback ----------
@@ -335,6 +366,13 @@ function setSong(name, s) {
   s.clicks = [];
   for (let i = -bar, t; (t = i < 0 ? i * d : beat(i)) <= end; i++) s.clicks.push({ time: t, accent: i % bar === 0 });
   s.pedal ??= [];
+  // which hand plays each track, and suggested fingering for tracks the score gives none
+  // shortcut: a MIDI track holding both hands gets one hand (by its average pitch); split such tracks if they're common
+  s.tracks.forEach((t, i) => {
+    const ns = s.notes.filter(n => n.track === i);
+    t.left = /left/i.test(t.name) || (!/right/i.test(t.name) && ns.reduce((a, n) => a + n.midi, 0) / ns.length < 60);
+    if (!ns.some(n => n.finger)) autoFinger(ns, t.left);
+  });
   loop = {}; showLoop(); $('lastScore').textContent = '';
   enabled.clear(); s.tracks.forEach((_, i) => enabled.add(i));
   $('title').textContent = name.replace(/\.\w+$/, '');
@@ -430,7 +468,7 @@ addEventListener('resize', layout);
 // ---------- updates ----------
 // Compare the files this page runs with the server's copy. Fetching with cache:'reload' also refreshes the
 // browser cache, so the Update button's reload is guaranteed to get the new version.
-const FILES = ['index.html', 'app.js', 'musicxml.js', 'pedal.js', 'score.js', 'style.css'];
+const FILES = ['index.html', 'app.js', 'musicxml.js', 'pedal.js', 'score.js', 'fingering.js', 'style.css'];
 const snapshot = cache => Promise.all(FILES.map(f => fetch(f, { cache }).then(r => r.text()))).then(t => t.join('\0'));
 const running = snapshot('force-cache');
 async function checkForUpdate() {
