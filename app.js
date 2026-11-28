@@ -531,6 +531,13 @@ $('newBook').onclick = () => {
   const name = prompt('Name of the new book, for example "Alfred Level 2":')?.trim().replaceAll('/', '-');
   if (name) pickBook(name); // it's listed once it has pages
 };
+// Delete book: removes every page of the book shown (from your account too, when signed in), with its scores and notes.
+$('deleteBook').onclick = async () => {
+  const pages = await bookEntries();
+  if (!confirm(`Delete "${bookName(currentBook)}" and all ${pages.length} of its pages, scores and notes? This can't be undone.`)) return;
+  for (const e of pages) await drop('book', e.name);
+  pickBook('');
+};
 $('bookFiles').onchange = async e => {
   const picked = [...e.target.files], files = picked.filter(f => SONG_FILE.test(f.name)); e.target.value = '';
   navigator.storage?.persist?.();
