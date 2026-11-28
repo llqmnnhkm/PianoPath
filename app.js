@@ -498,13 +498,24 @@ async function saveBest(name, pct) {
 $('bookTitle').value = localStorage.getItem('bookTitle') || 'My book';
 $('bookTitle').onchange = e => localStorage.setItem('bookTitle', e.target.value.trim() || 'My book');
 $('bookFiles').onchange = async e => {
-  const files = [...e.target.files].filter(f => SONG_FILE.test(f.name)); e.target.value = '';
+  const picked = [...e.target.files], files = picked.filter(f => SONG_FILE.test(f.name)); e.target.value = '';
   navigator.storage?.persist?.();
   // shortcut: a re-added page replaces the old one and its best score; keep scores if re-converting pages becomes common
   for (const f of files) {
     const buffer = await f.arrayBuffer();
     const check = await needsCheck(f.name, buffer);
     await keep('book', { name: f.name, buffer, check }).catch(err => alert(`Could not add ${f.name}: ${err.message}`));
+  }
+  // a .json of page notes, { "12": { "title": …, "tips": … } } by page number, fills titles and tips you haven't written yourself
+  for (const f of picked.filter(f => /\.json$/i.test(f.name))) {
+    let notes;
+    try { notes = JSON.parse(await f.text()); } catch (err) { alert(`Could not read ${f.name}: ${err.message}`); continue; }
+    for (const p of await bookPieces()) {
+      const n = notes[pageOf(p.name)[0]];
+      if (!n || (p.title || !n.title) && (p.tips || !n.tips)) continue; // nothing to fill in
+      p.title ||= n.title; p.tips ||= n.tips;
+      await keep('book', p).catch(() => {});
+    }
   }
   showBook();
 };
