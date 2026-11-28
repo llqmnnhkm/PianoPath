@@ -9,6 +9,7 @@
   import { newRun, strike, settle } from '../score.js';
   import { autoFinger } from '../fingering.js';
   import { cursorStops, stopAt } from '../cursor.js';
+  import { syncPlan } from '../cloud.js';
   const expected = JSON.stringify([
     { midi: 48, time: 0, duration: 1.5, track: 1 },
     { midi: 60, time: 0, duration: 0.5, track: 0 },
@@ -94,6 +95,13 @@
     const st = cursorStops([0, 0.25, 0.5, 0.75, 0, 0.25, 0.5, 0.75, 1, 1.25], 0.5);
     const c = st.map(x => x.time + '@' + x.steps).join(' ') + ' | ' + [-2, 0.7, 9].map(t => stopAt(st, t)).join(',');
     results.push(c === '0@0 0.5@1 1@2 1.5@3 2@8 2.5@9 | 0,1,5' ? 'PASS score cursor' : `FAIL score cursor: got ${c}`);
+
+    // sync: a new entry goes up, one synced before but gone from the account goes, a higher best score here wins
+    const sp = syncPlan(
+      [{ name: 'new' }, { name: 'deletedElsewhere', synced: true }, { name: 'both', best: 95, synced: true }, { name: 'lower', best: 10, synced: true }],
+      [{ name: 'both', best: 80 }, { name: 'lower', best: 50 }, { name: 'fromCloud' }]);
+    const y = [sp.up.map(e => e.name + (e.best ?? '')), sp.gone, sp.keep.map(e => e.name + (e.best ?? ''))].map(a => a.join()).join(' | ');
+    results.push(y === 'new,both95 | deletedElsewhere | both95,lower50,fromCloud,new' ? 'PASS sync plan' : `FAIL sync plan: got ${y}`);
   } catch (e) { results.push('FAIL ' + e); }
   document.getElementById('out').textContent = results.join('\n');
 </script>

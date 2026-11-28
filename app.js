@@ -4,6 +4,7 @@ import { pedalSpans, applyPedal } from './pedal.js';
 import { newRun, strike, settle } from './score.js';
 import { autoFinger, whitePos } from './fingering.js';
 import { cursorStops, stopAt } from './cursor.js';
+import { startCloud, signedIn, signIn, signOut, cloudPut, cloudDelete, cloudAll, syncPlan } from './cloud.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('stage'), ctx = canvas.getContext('2d');
@@ -378,11 +379,22 @@ async function songStore(mode, fn, store = 'songs') { // run one request on a st
   const req = fn((await db).transaction(store, mode).objectStore(store));
   return new Promise((ok, fail) => { req.onsuccess = () => ok(req.result); req.onerror = () => fail(req.error); });
 }
+// Save on this device and, when signed in, to the account. An entry is marked synced only once the account has it,
+// so a failed upload is retried at the next sign-in instead of being taken for deleted elsewhere.
+async function keep(kind, e) {
+  await songStore('readwrite', s => s.put(e), kind);
+  if (signedIn()) cloudPut(kind, e).then(() => songStore('readwrite', s => s.put({ ...e, synced: true }), kind),
+    err => alert(`${e.name} is saved on this device, but not to your account: ${err.message}`));
+}
+async function drop(kind, name) {
+  await songStore('readwrite', s => s.delete(name), kind);
+  if (signedIn()) cloudDelete(kind, name).catch(err => alert(`Removed here, but not from your account: ${err.message}`));
+}
 async function openFile(file) {
   const buffer = await file.arrayBuffer();
   if (!await load(file.name, buffer)) return;
   navigator.storage?.persist?.(); // ask the browser not to clear saved songs when space is low
-  songStore('readwrite', s => s.put({ name: file.name, buffer, added: Date.now() }))
+  keep('songs', { name: file.name, buffer, added: Date.now() })
     .catch(e => alert(`Song opened but not saved to the library: ${e.message}`));
 }
 
@@ -410,7 +422,7 @@ async function showLibrary() {
   const mine = (await songStore('readonly', s => s.getAll()).catch(() => [])).sort((a, b) => b.added - a.added);
   $('mySongs').replaceChildren(...mine.map(s => songRow(s.name, () => load(s.name, s.buffer), async () => {
     if (!confirm(`Delete "${s.name}" from this device?`)) return;
-    await songStore('readwrite', st => st.delete(s.name));
+    await drop('songs', s.name);
     showLibrary();
   })));
   if (!mine.length) $('mySongs').append(note('Nothing yet. Use "Open song…" or drag a file onto the page.'));
@@ -459,20 +471,20 @@ async function needsCheck(name, buffer) {
 async function showBook() {
   for (const e of await bookPieces()) if (e.check === undefined) { // pages added before this check existed: check them once
     e.check = await needsCheck(e.name, e.buffer);
-    await songStore('readwrite', s => s.put(e), 'book').catch(() => {});
+    await keep('book', e).catch(() => {});
   }
   const pieces = await bookPieces(), passed = pieces.filter(e => e.best >= PASS).length, flagged = pieces.filter(e => e.check).length;
   $('bookProgress').textContent = pieces.length ? `${passed} of ${pieces.length} passed${flagged ? ` · ${flagged} to check` : ''}` : '';
   $('bookList').replaceChildren(...pieces.map(e => {
     const li = songRow(e.name, () => openBookPiece(e), async () => {
       if (!confirm(`Remove ${pieceLabel(e.name)} from the book?`)) return;
-      await songStore('readwrite', s => s.delete(e.name), 'book');
+      await drop('book', e.name);
       showBook();
     }, `${pieceLabel(e.name)}${e.best === undefined ? '' : e.best >= PASS ? ` – passed (${e.best}%)` : ` – best ${e.best}%`}${e.check ? ' – needs checking' : ''}`);
     const flag = document.createElement('button'); // "needs checking": compare it with the printed page, fix it, then mark it OK
     flag.textContent = e.check ? 'Mark OK' : 'Flag';
     flag.setAttribute('aria-label', `${e.check ? 'Mark as checked' : 'Flag as needs checking'}: ${pieceLabel(e.name)}`);
-    flag.onclick = async () => { e.check = !e.check; await songStore('readwrite', s => s.put(e), 'book'); showBook(); };
+    flag.onclick = async () => { e.check = !e.check; await keep('book', e); showBook(); };
     li.insertBefore(flag, li.lastChild);
     return li;
   }));
@@ -481,7 +493,7 @@ async function showBook() {
 // A finished run of a book piece: keep the best score.
 async function saveBest(name, pct) {
   const e = await songStore('readonly', s => s.get(name), 'book');
-  if (e && pct > (e.best ?? -1)) { e.best = pct; await songStore('readwrite', s => s.put(e), 'book'); }
+  if (e && pct > (e.best ?? -1)) { e.best = pct; await keep('book', e); }
 }
 $('bookTitle').value = localStorage.getItem('bookTitle') || 'My book';
 $('bookTitle').onchange = e => localStorage.setItem('bookTitle', e.target.value.trim() || 'My book');
@@ -492,7 +504,7 @@ $('bookFiles').onchange = async e => {
   for (const f of files) {
     const buffer = await f.arrayBuffer();
     const check = await needsCheck(f.name, buffer);
-    await songStore('readwrite', s => s.put({ name: f.name, buffer, check }), 'book').catch(err => alert(`Could not add ${f.name}: ${err.message}`));
+    await keep('book', { name: f.name, buffer, check }).catch(err => alert(`Could not add ${f.name}: ${err.message}`));
   }
   showBook();
 };
@@ -754,7 +766,7 @@ addEventListener('resize', layout);
 // ---------- updates ----------
 // Compare the files this page runs with the server's copy. Fetching with cache:'reload' also refreshes the
 // browser cache, so the Update button's reload is guaranteed to get the new version.
-const FILES = ['index.html', 'app.js', 'musicxml.js', 'pedal.js', 'score.js', 'fingering.js', 'cursor.js', 'style.css'];
+const FILES = ['index.html', 'app.js', 'musicxml.js', 'pedal.js', 'score.js', 'fingering.js', 'cursor.js', 'cloud.js', 'firebase-config.js', 'style.css'];
 const snapshot = cache => Promise.all(FILES.map(f => fetch(f, { cache }).then(r => r.text()))).then(t => t.join('\0'));
 const running = snapshot('force-cache');
 async function checkForUpdate() {
@@ -764,6 +776,35 @@ setInterval(checkForUpdate, 5 * 60 * 1000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkForUpdate(); });
 $('update').onclick = () => location.reload();
 $('view').onchange = e => { e.target.blur(); showScoreView(); }; // blur: so Space goes back to play/pause
+
+// ---------- account ----------
+// Sign in with Google to keep My songs, the Book and best scores on every device (only once firebase-config.js is filled in).
+async function syncCloud() {
+  const failed = [];
+  for (const kind of ['songs', 'book']) {
+    const { up, gone, keep: both } = syncPlan(await songStore('readonly', s => s.getAll(), kind), await cloudAll(kind));
+    await Promise.all(up.map(e => cloudPut(kind, e).catch(() => failed.push(e.name))));
+    for (const name of gone) await songStore('readwrite', s => s.delete(name), kind);
+    for (const e of both) if (!failed.includes(e.name)) await songStore('readwrite', s => s.put({ ...e, synced: true }), kind);
+  }
+  if (failed.length) alert(`Kept on this device only (too big, or no connection – tried again next time): ${failed.join(', ')}`);
+  if ($('book').open) showBook();
+  if ($('library').open) showLibrary();
+}
+const account = $('account');
+startCloud(async u => {
+  account.hidden = false;
+  account.title = u ? `Signed in as ${u.email}. Your songs, book and scores are kept in your account.` : 'Sign in with Google to keep your songs, book and scores on every device';
+  account.textContent = u ? 'Syncing…' : 'Sign in';
+  account.disabled = !!u;
+  if (u) await syncCloud().catch(e => alert(`Could not sync with your account: ${e.message}`));
+  account.textContent = u ? 'Sign out' : 'Sign in';
+  account.disabled = false;
+}).catch(e => console.warn('Sign-in unavailable:', e));
+account.onclick = e => {
+  e.currentTarget.blur();
+  (signedIn() ? signOut() : signIn()).catch(err => { if (err.code !== 'auth/popup-closed-by-user') alert(`Sign-in failed: ${err.message}`); });
+};
 
 layout();
 connectMidi();

@@ -27,13 +27,13 @@ Notes:
 
 ### Library
 
-- **My songs:** every song you open is saved in the browser on that device, so you can reopen it from the Library. Tap **Delete** to remove one. These songs are not shared with other devices.
+- **My songs:** every song you open is saved in the browser on that device, so you can reopen it from the Library. Tap **Delete** to remove one. These songs are not shared with other devices unless you sign in (see Sync below).
 - **Book** (its own button next to Library): for working through a method book you own, page by page. Convert the pages yourself (for example with Audiveris), then tap **Add pages…** and select all the files at once.
   - Files named `page 034.mxl`, or `page 034.mvt2.mxl` for a page's second piece, are listed in page order. Other names are listed after them.
   - You **pass** a piece by playing it from the start in **Play along**, at 100% speed, with every track ticked, and getting at least 90% right. Each piece shows your best score.
   - Pieces that look badly recognised (very few notes per bar) or can't be read are marked **needs checking** when you add them. Compare them with your printed page, fix them in Audiveris or MuseScore, and tap **Mark OK**. **Flag** marks any other piece. Pages Audiveris couldn't read at all aren't in the list.
   - **Next piece** opens the first piece you haven't passed yet. While a book piece is open, **Previous** and **Next** beside its title move to the neighbouring pieces in page order. Give the book a title in the **Title** box.
-  - Like My songs, the book stays in this browser on this device only. Never upload a copyrighted book's pages to `songs/`.
+  - Like My songs, the book stays in this browser on this device only, or in your own account if you sign in. Never upload a copyrighted book's pages to `songs/`.
 - **PianoPath songs:** files in this repo's [`songs/`](songs) folder. They show up on every device. To add one, go to the folder on GitHub, choose **Add file → Upload files**, then commit. The repo is public, so only upload songs you're allowed to share, such as public-domain pieces or your own arrangements.
 
 ## Practising
@@ -66,6 +66,33 @@ Notes:
 - **Keyboard colours:** green means correct and held. Amber means a key that isn't in the song right now. A track's colour means press this key now.
 - Press **Space** to play or pause. Drag the bar to jump around the song.
 
+### Sync between devices (optional)
+
+With a Firebase project set up, a **Sign in** button appears. Each person signs in with their own Google account, and My songs, the Book and best scores are copied to that account and onto every device they sign in on. Each account sees only its own songs and book: to use a book, each person converts their own copy. Delete pieces while you're signed in, or they come back at the next sign-in. On a shared computer, the first person to sign in gets the pieces added before anyone signed in.
+
+Setting it up (once, about 10 minutes):
+
+1. At [console.firebase.google.com](https://console.firebase.google.com), create a project. Google Analytics isn't needed. Stay on the free **Spark** plan, so there is never a bill.
+2. **Build → Authentication → Get started → Google**, turn it on, and save. Under **Settings → Authorized domains**, add `llqmnnhkm.github.io`.
+3. **Build → Firestore Database → Create database**, in production mode. On its **Rules** tab, paste this with your own Google addresses, then **Publish**:
+
+   ```
+   rules_version = '2';
+   service cloud.firestore {
+     match /databases/{database}/documents {
+       match /users/{uid}/{kind}/{name} {
+         allow read, write: if request.auth.uid == uid
+           && request.auth.token.email in ['you@gmail.com', 'cousin@gmail.com'];
+       }
+     }
+   }
+   ```
+
+   Only those two accounts can store anything, and each one only in their own folder.
+4. **Project settings → General → Your apps → Web (`</>`)**, register an app (no Hosting), and copy the `firebaseConfig = { … }` values into [`firebase-config.js`](firebase-config.js). These values aren't secret, because the rules above decide who can read or write.
+
+A file over 1 MB can't be stored in the account and stays on its device only. The book title isn't synced.
+
 ## Run locally
 
 It's a static site with no build step. Serve the folder over HTTP, because ES modules don't load from `file://`:
@@ -76,7 +103,7 @@ python -m http.server 8000
 
 Then open http://localhost:8000. Web MIDI works on `localhost` and HTTPS only.
 
-The parser test is at http://localhost:8000/test/test.html and should show eleven `PASS` lines.
+The parser test is at http://localhost:8000/test/test.html and should show twelve `PASS` lines.
 
 ## Known limits
 
