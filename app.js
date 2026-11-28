@@ -175,6 +175,7 @@ function frame(now) {
     if (stops.length) followScore();
     if (!scrubbing) $('seek').value = clock;
   }
+  if (song) { const t = `${mmss(Math.max(0, Math.floor(clock)))} / ${mmss(Math.ceil(end))}`; if ($('time').textContent !== t) $('time').textContent = t; }
   if (song) showScore();
   draw();
   requestAnimationFrame(frame);
@@ -446,7 +447,7 @@ function setSong(name, s) {
     return label;
   }));
   $('seek').max = end;
-  for (const id of ['play', 'restart', 'seek', 'loop']) $(id).disabled = false;
+  for (const id of ['play', 'restart', 'seek', 'loop', 'loopA', 'loopB']) $(id).disabled = false;
   clock = -leadIn;
   buildSteps();
   setPlaying(false);
@@ -578,11 +579,15 @@ $('libraryBtn').onclick = showLibrary;
 $('play').onclick = () => setPlaying(!playing);
 $('restart').onclick = () => seek(-leadIn);
 // Loop: first tap marks the start (A), second tap the end (B) and jumps back to A, third tap clears it.
-const mmss = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+// Times shown and typed as m:ss, with tenths when needed (1:05.5).
+const mmss = t => { t = Math.round(t * 10) / 10; const s = (t % 60).toFixed(t % 1 ? 1 : 0); return `${Math.floor(t / 60)}:${s.padStart(t % 1 ? 4 : 2, '0')}`; };
+const parseTime = text => { const m = /^\s*(?:(\d+):)?(\d+(?:\.\d+)?)\s*$/.exec(text); return m ? +(m[1] || 0) * 60 + +m[2] : null; };
 function showLoop() {
-  $('loop').textContent = loop.b !== undefined ? `Loop ${mmss(loop.a)}–${mmss(loop.b)} · tap to stop`
-    : loop.a !== undefined ? `Loop from ${mmss(loop.a)}… tap at the end` : 'Loop';
+  $('loop').textContent = loop.b !== undefined ? 'Stop loop' : loop.a !== undefined ? 'Loop: tap at the end' : 'Loop';
+  $('loopA').value = loop.a !== undefined ? mmss(loop.a) : '';
+  $('loopB').value = loop.b !== undefined ? mmss(loop.b) : '';
 }
+// Loop button: first tap marks the start (A), second tap the end (B) and jumps back to A, third tap stops looping.
 $('loop').onclick = e => {
   if (loop.b !== undefined) loop = {};
   else if (loop.a === undefined) loop = { a: Math.max(0, clock) };
@@ -590,6 +595,18 @@ $('loop').onclick = e => {
   showLoop();
   e.currentTarget.blur(); // so Space goes back to play/pause
 };
+// Or type the times: both boxes filled in = loop between them (either order); a box left empty or unreadable is ignored.
+function typedLoop() {
+  const clamp = t => Math.max(0, Math.min(t, end));
+  let a = parseTime($('loopA').value), b = parseTime($('loopB').value);
+  if (a === null && b === null) { loop = {}; return showLoop(); }
+  if (a !== null && b !== null) {
+    [a, b] = [clamp(Math.min(a, b)), clamp(Math.max(a, b))];
+    if (b - a >= 0.5) { loop = { a, b }; seek(a); }
+  } else if (a !== null) loop = { a: clamp(a) };
+  showLoop(); // also tidies what was typed, or puts back the old times if it couldn't be read
+}
+$('loopA').onchange = $('loopB').onchange = typedLoop;
 $('out').onchange = e => { outPicked = true; silence(); e.target.blur(); };
 $('metro').onchange = e => e.target.blur();
 addEventListener('pagehide', silence); // a reload mid-song would otherwise leave notes stuck on the piano

@@ -45,7 +45,9 @@ Notes:
 - **Play along:** the song keeps going.
 - **Listen:** the app plays the whole song, including your parts, so you can hear how it should sound before you practise.
 - **Speed:** slow a song down to learn it, then speed it back up.
-- **Loop:** tap it at the start of a hard part, then again at its end. The app jumps back to the start each time it reaches the end. Tap it a third time to stop looping.
+- **Loop:** tap it at the start of a hard part, then again at its end. The app jumps back to the start each time it reaches the end. Tap **Stop loop** to end it.
+  - Or type the times in the **From** and **to** boxes, like `0:12` and `0:20`, or `1:05.5`. Plain seconds such as `75` work too. Clear both boxes to stop looping.
+  - The time next to the seek bar (for example `0:12 / 1:30`) shows where you are in the song.
 - **Score:** while you play, the bar under the buttons counts the right notes, the missed ones and the wrong keys. In **Play along** a key counts as right up to 0.2 seconds early or late, and the score also shows how early or late you are on average. When the song ends, or at the end of each loop, the result stays next to it as **Last run**. Jumping in the song starts a new run.
 - **Sound from:** choose your piano to hear the app's parts on the piano itself instead of the browser. The app picks your piano automatically when it connects. Notes are played as loud or soft as the MIDI file says.
 - **Metronome:** tick it to hear a click on every beat, with the first beat of each bar higher. Every song starts with a one-bar count-in.

@@ -17,6 +17,8 @@
     <button id="play" disabled>Play</button>
     <button id="restart" disabled>Restart</button>
     <button id="loop" disabled title="Tap at the start of a hard part, then at its end, to repeat it">Loop</button>
+    <label>From <input id="loopA" class="time" placeholder="0:00" disabled></label>
+    <label>to <input id="loopB" class="time" placeholder="0:00" disabled></label>
     <label>View
       <select id="view">
         <option value="fall">Falling notes</option>
@@ -45,6 +47,7 @@
     <span id="score"></span>
     <span id="lastScore" aria-live="polite"></span>
     <input id="seek" type="range" min="0" max="1" step="0.01" value="0" aria-label="Song position" disabled>
+    <span id="time"></span>
   </div>
 
   <div id="stageWrap">
