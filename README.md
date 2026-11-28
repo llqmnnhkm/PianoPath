@@ -33,6 +33,7 @@ Notes:
   - You **pass** a piece by playing it from the start in **Play along**, at 100% speed, with every track ticked, and getting at least 90% right. Each piece shows your best score.
   - Pieces that look badly recognised (very few notes per bar) or can't be read are marked **needs checking** when you add them. Compare them with your printed page, fix them in Audiveris or MuseScore, and tap **Mark OK**. **Flag** marks any other piece. Pages Audiveris couldn't read at all aren't in the list.
   - In **Score with cursor**, a book piece has a box beside the score for the page's title and your own notes and tips. They're saved with the piece, show in the Book list and beside the title, and are synced when you're signed in. To fill many pages at once, pick a notes file (`.json`, like `{ "12": { "title": "…", "tips": "…" } }` by page number) in **Add pages…**. It only fills in titles and tips you haven't written yourself.
+  - A page whose title ends in **(continued)** is joined to the piece before it: the pages are listed, played and scored as one piece (like "Pages 104–105"). Its best score, title and notes are kept on the first page.
   - **Next piece** opens the first piece you haven't passed yet. While a book piece is open, **Previous** and **Next** beside its title move to the neighbouring pieces in page order. Give the book a title in the **Title** box.
   - Like My songs, the book stays in this browser on this device only, or in your own account if you sign in. Never upload a copyrighted book's pages to `songs/`.
 - **PianoPath songs:** files in this repo's [`songs/`](songs) folder. They show up on every device. To add one, go to the folder on GitHub, choose **Add file → Upload files**, then commit. The repo is public, so only upload songs you're allowed to share, such as public-domain pieces or your own arrangements.
@@ -55,7 +56,7 @@ Notes:
 - **Speed trainer:** tick it, set Speed lower (for example 60%), choose **Play along**, and loop a section. Each pass with 90% or more right speeds the next one up by 5%, until 100%.
 - **Hear my last run:** after a run, tick it and press Play to hear what you played, with the app playing the other parts. In Falling notes, your notes show as amber outlines over the bars. Untick it to practise again.
 - **Speed in BPM:** next to the percentage, Speed shows the beats per minute at that speed. The round light next to Metronome flashes on every beat (orange on the first beat of a bar), with or without the click.
-- **Keyboard shortcuts:** **P** play or pause, **S** restart, **O** loop (same as tapping the button), **L** left hand only, **R** right hand only, **B** both hands, **←** / **→** jump 5 seconds, **[** loop start, **]** loop end, **Space** play or pause.
+- **Keyboard shortcuts:** **P** play or pause, **S** restart, **O** loop (same as tapping the button), **A** Loop song (the whole song over and over; blue when on), **L** left hand only, **R** right hand only, **B** both hands, **←** / **→** jump 5 seconds, **[** loop start, **]** loop end, **Space** play or pause.
 - **Score:** while you play, the bar under the buttons counts the right notes, the missed ones and the wrong keys. In **Play along** a key counts as right up to 0.2 seconds early or late, and the score also shows how early or late you are on average. When the song ends, or at the end of each loop, the result stays next to it as **Last run**. Jumping in the song starts a new run.
 - **Sound from:** choose your piano to hear the app's parts on the piano itself instead of the browser. The app picks your piano automatically when it connects. Notes are played as loud or soft as the MIDI file says.
 - **Metronome:** tick it to hear a click on every beat, with the first beat of each bar higher. Every song starts with a one-bar count-in.
@@ -104,7 +105,7 @@ python -m http.server 8000
 
 Then open http://localhost:8000. Web MIDI works on `localhost` and HTTPS only.
 
-The parser test is at http://localhost:8000/test/test.html and should show twelve `PASS` lines.
+The parser test is at http://localhost:8000/test/test.html and should show thirteen `PASS` lines.
 
 ## Known limits
 

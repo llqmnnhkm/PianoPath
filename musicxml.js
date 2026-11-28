@@ -112,3 +112,14 @@ export async function unzipMxl(buffer) {
   const container = new DOMParser().parseFromString(await read(files['META-INF/container.xml']), 'application/xml');
   return read(files[container.querySelector('rootfile')?.getAttribute('full-path')]);
 }
+
+// Pages of one piece, each its own MusicXML, as one score: every later page's measures are appended to the same
+// part of the first page, then measures are renumbered 1, 2, 3… One page comes back unchanged.
+// shortcut: parts are matched by position; a later page with more parts than the first loses the extra ones
+export function joinScores([doc, ...rest]) {
+  if (!rest.length) return doc;
+  const parts = [...doc.querySelectorAll('part')];
+  for (const d of rest) d.querySelectorAll('part').forEach((p, i) => parts[i]?.append(...[...p.querySelectorAll(':scope > measure')].map(m => doc.importNode(m, true))));
+  for (const p of parts) p.querySelectorAll(':scope > measure').forEach((m, i) => m.setAttribute('number', i + 1));
+  return doc;
+}

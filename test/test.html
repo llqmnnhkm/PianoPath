@@ -4,7 +4,7 @@
 <!-- Serve the repo (python -m http.server) and open /test/test.html. Covers chords, rests, grace, ties, backup/forward, divisions change, staves, .mxl. -->
 <pre id="out">running…</pre>
 <script type="module">
-  import { parseMusicXML, unzipMxl } from '../musicxml.js';
+  import { parseMusicXML, unzipMxl, joinScores } from '../musicxml.js';
   import { pedalSpans, applyPedal } from '../pedal.js';
   import { newRun, strike, settle } from '../score.js';
   import { autoFinger } from '../fingering.js';
@@ -90,6 +90,14 @@
       </measure></part></score-partwise>`);
     const z = zd.notes.map(n => `${n.time}/${n.duration}`).join(' ');
     results.push(z === '0/1 1/1 2/0.75' ? 'PASS zero divisions' : `FAIL zero divisions: got ${z}`);
+
+    // two pages of one piece: page 2's bar follows page 1's (its own divisions), measures renumbered
+    const pg = n => new DOMParser().parseFromString(`<score-partwise><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+      <part id="P1"><measure number="1"><attributes><divisions>${n}</divisions></attributes><direction><sound tempo="60"/></direction>
+        <note><pitch><step>C</step><octave>4</octave></pitch><duration>${4 * n}</duration></note></measure></part></score-partwise>`, 'application/xml');
+    const jd = joinScores([pg(1), pg(2)]), j = parseMusicXML(jd);
+    const jg = `${j.notes.map(n => n.time).join()} ${[...jd.querySelectorAll('measure')].map(m => m.getAttribute('number')).join()}`;
+    results.push(jg === '0,4 1,2' ? 'PASS join pages' : `FAIL join pages: got ${jg}`);
 
     // score cursor: a repeated bar is followed once; stopAt finds the stop for a time
     const st = cursorStops([0, 0.25, 0.5, 0.75, 0, 0.25, 0.5, 0.75, 1, 1.25], 0.5);

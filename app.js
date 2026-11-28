@@ -1,5 +1,5 @@
 import { Midi } from 'https://esm.sh/@tonejs/midi@2.0.28';
-import { parseMusicXML, unzipMxl } from './musicxml.js';
+import { parseMusicXML, unzipMxl, joinScores } from './musicxml.js';
 import { pedalSpans, applyPedal } from './pedal.js';
 import { newRun, strike, settle } from './score.js';
 import { autoFinger, whitePos } from './fingering.js';
@@ -188,7 +188,7 @@ function frame(now) {
       $('beat').className = c.accent ? 'on accent' : 'on'; beatOff = now + 120; // the beat light flashes with or without sound
     }
     if (mode !== 'listen' && !hearing) settle(run, clock - WIN * speed);
-    if (clock > end + 1) { finishRun(true); setPlaying(false); }
+    if (clock > end + 1) { finishRun(true); repeatSong() ? seek(-leadIn) : setPlaying(false); } // Loop song: from the top again, count-in too
     if (stops.length) followScore();
     if (!scrubbing) $('seek').value = clock;
   }
@@ -334,7 +334,7 @@ function silence() {
 
 // ---------- loading songs ----------
 // File -> song (not opened yet). Throws if it can't be read.
-async function parseSong(name, buffer) {
+async function parseSong(name, buffer, more = []) { // more: further pages of the same piece, joined on
     if (/\.midi?$/i.test(name)) {
       const midi = new Midi(buffer), tracks = midi.tracks.filter(t => t.notes.length && !t.instrument.percussion);
       const notes = tracks.flatMap((t, i) => t.notes.map(n => ({ midi: n.midi, time: n.time, duration: n.duration, velocity: n.velocity, track: i })));
@@ -350,18 +350,20 @@ async function parseSong(name, buffer) {
         bpm: midi.header.tempos[0]?.bpm,
       };
     } else if (/\.(musicxml|xml|mxl)$/i.test(name)) {
-      const xml = /\.mxl$/i.test(name) ? await unzipMxl(buffer) : new TextDecoder().decode(buffer);
-      const doc = new DOMParser().parseFromString(xml, 'application/xml');
-      if (doc.querySelector('parsererror')) throw new Error('not valid MusicXML');
-      const s = parseMusicXML(doc);
-      s.xml = xml; // kept for the score view
+      const pages = await Promise.all([{ name, buffer }, ...more].map(async p => {
+        const doc = new DOMParser().parseFromString(/\.mxl$/i.test(p.name) ? await unzipMxl(p.buffer) : new TextDecoder().decode(p.buffer), 'application/xml');
+        if (doc.querySelector('parsererror')) throw new Error(`not valid MusicXML (${p.name})`);
+        return doc;
+      }));
+      const doc = joinScores(pages), s = parseMusicXML(doc);
+      s.xml = new XMLSerializer().serializeToString(doc); // kept for the score view
       return s;
     }
     throw new Error('use a .mid, .midi, .musicxml, .xml or .mxl file');
 }
 async function load(name, buffer, piece = null) { // piece: the book entry, when opening one from the book
   try {
-    setSong(name, await parseSong(name, buffer), piece);
+    setSong(name, await parseSong(name, buffer, partsOf.get(piece)?.slice(1)), piece);
     return true;
   } catch (e) {
     alert(`Could not open ${name}: ${e.message}`);
@@ -447,13 +449,27 @@ const PASS = 90; // % right in Play along, at full speed, whole piece, every tra
 let bookPiece = null; // name of the book piece that is open, if any
 const pageOf = name => { const m = /page\s*0*(\d+)(?:\.mvt(\d+))?/i.exec(name); return m ? [+m[1], +(m[2] || 1)] : [Infinity, 0]; };
 const pieceLabel = name => { const [p, k] = pageOf(name); return p === Infinity ? name.replace(SONG_FILE, '') : `Page ${p}${k > 1 ? ` · piece ${k}` : ''}`; };
-async function bookPieces() {
+async function bookEntries() { // every page, in page order
   const all = await songStore('readonly', s => s.getAll(), 'book').catch(() => []);
   return all.sort((a, b) => { const [p, k] = pageOf(a.name), [q, l] = pageOf(b.name); return p - q || k - l || a.name.localeCompare(b.name); });
 }
-const pieceTitle = e => `${$('bookTitle').value} – ${pieceLabel(e.name)}${e.title ? ` · ${e.title}` : ''}`;
+// A page titled "… (continued)" is the rest of the piece before it: they're listed, played and scored as one piece,
+// whose best score, notes and title are kept on its first page.
+const partsOf = new WeakMap(); // a piece's first page -> all its pages
+async function bookPieces() {
+  const pieces = [];
+  for (const e of await bookEntries()) {
+    if (/\(continued\)\s*$/i.test(e.title ?? '') && pieces.length) partsOf.get(pieces.at(-1)).push(e);
+    else { pieces.push(e); partsOf.set(e, [e]); }
+  }
+  return pieces;
+}
+const labelOf = e => { const ps = partsOf.get(e) ?? [e]; return ps.length > 1 ? `Pages ${pageOf(e.name)[0]}–${pageOf(ps.at(-1).name)[0]}` : pieceLabel(e.name); };
+let bookLabel = ''; // "Page 12" or "Pages 104–105", for the piece that is open
+const pieceTitle = e => `${$('bookTitle').value} – ${bookLabel}${e.title ? ` · ${e.title}` : ''}`;
 async function openBookPiece(e) {
   if (!await load(e.name, e.buffer, e)) return;
+  bookLabel = labelOf(e);
   $('title').textContent = pieceTitle(e);
   const pieces = await bookPieces(), i = pieces.findIndex(p => p.name === e.name);
   $('prevPiece').hidden = $('nextPiece').hidden = false;
@@ -469,22 +485,24 @@ async function needsCheck(name, buffer) {
   try { const s = await parseSong(name, buffer); return !!s.bars?.length && s.notes.length / s.bars.length < 1.5; } catch { return true; }
 }
 async function showBook() {
-  for (const e of await bookPieces()) if (e.check === undefined) { // pages added before this check existed: check them once
+  for (const e of await bookEntries()) if (e.check === undefined) { // pages added before this check existed: check them once
     e.check = await needsCheck(e.name, e.buffer);
     await keep('book', e).catch(() => {});
   }
-  const pieces = await bookPieces(), passed = pieces.filter(e => e.best >= PASS).length, flagged = pieces.filter(e => e.check).length;
+  const pieces = await bookPieces(), checkOf = e => partsOf.get(e).some(p => p.check);
+  const passed = pieces.filter(e => e.best >= PASS).length, flagged = pieces.filter(checkOf).length;
   $('bookProgress').textContent = pieces.length ? `${passed} of ${pieces.length} passed${flagged ? ` · ${flagged} to check` : ''}` : '';
   $('bookList').replaceChildren(...pieces.map(e => {
+    const label = labelOf(e), check = checkOf(e);
     const li = songRow(e.name, () => openBookPiece(e), async () => {
-      if (!confirm(`Remove ${pieceLabel(e.name)} from the book?`)) return;
-      await drop('book', e.name);
+      if (!confirm(`Remove ${label} from the book?`)) return;
+      for (const p of partsOf.get(e)) await drop('book', p.name);
       showBook();
-    }, `${pieceLabel(e.name)}${e.title ? ` · ${e.title}` : ''}${e.best === undefined ? '' : e.best >= PASS ? ` – passed (${e.best}%)` : ` – best ${e.best}%`}${e.check ? ' – needs checking' : ''}`);
+    }, `${label}${e.title ? ` · ${e.title}` : ''}${e.best === undefined ? '' : e.best >= PASS ? ` – passed (${e.best}%)` : ` – best ${e.best}%`}${check ? ' – needs checking' : ''}`);
     const flag = document.createElement('button'); // "needs checking": compare it with the printed page, fix it, then mark it OK
-    flag.textContent = e.check ? 'Mark OK' : 'Flag';
-    flag.setAttribute('aria-label', `${e.check ? 'Mark as checked' : 'Flag as needs checking'}: ${pieceLabel(e.name)}`);
-    flag.onclick = async () => { e.check = !e.check; await keep('book', e); showBook(); };
+    flag.textContent = check ? 'Mark OK' : 'Flag';
+    flag.setAttribute('aria-label', `${check ? 'Mark as checked' : 'Flag as needs checking'}: ${label}`);
+    flag.onclick = async () => { for (const p of partsOf.get(e)) { p.check = !check; await keep('book', p); } showBook(); };
     li.insertBefore(flag, li.lastChild);
     return li;
   }));
@@ -510,7 +528,7 @@ $('bookFiles').onchange = async e => {
   for (const f of picked.filter(f => /\.json$/i.test(f.name))) {
     let notes;
     try { notes = JSON.parse(await f.text()); } catch (err) { alert(`Could not read ${f.name}: ${err.message}`); continue; }
-    for (const p of await bookPieces()) {
+    for (const p of await bookEntries()) {
       const n = notes[pageOf(p.name)[0]];
       if (!n || (p.title || !n.title) && (p.tips || !n.tips)) continue; // nothing to fill in
       p.title ||= n.title; p.tips ||= n.tips;
@@ -746,6 +764,10 @@ function tapLoop() {
   showLoop();
 }
 $('loop').onclick = e => { tapLoop(); e.currentTarget.blur(); }; // blur: so Space goes back to play/pause
+// Loop song: play the whole song over and over (each pass is scored like a normal run). A loop between times still wins.
+const repeatSong = () => $('repeat').getAttribute('aria-pressed') === 'true';
+const toggleRepeat = () => $('repeat').setAttribute('aria-pressed', !repeatSong());
+$('repeat').onclick = e => { toggleRepeat(); e.currentTarget.blur(); };
 // Or type the times: both boxes filled in = loop between them (either order); a box left empty or unreadable is ignored.
 function typedLoop() {
   const clamp = t => Math.max(0, Math.min(t, end));
@@ -770,12 +792,13 @@ $('seek').addEventListener('pointerdown', () => { scrubbing = true; });
 $('seek').oninput = e => seek(+e.target.value);
 addEventListener('keydown', e => {
   if (e.code === 'Space' && e.target === document.body) { e.preventDefault(); setPlaying(!playing); return; }
-  // shortcuts: P play / pause, S restart, O loop; L / R / B = left hand, right hand, both; arrows = 5 s back / on; [ and ] = loop start / end
+  // shortcuts: P play / pause, S restart, O loop, A loop song; L / R / B = left hand, right hand, both; arrows = 5 s back / on; [ and ] = loop start / end
   if (!song || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input, select, textarea')) return;
   const hand = { KeyL: t => t.left, KeyR: t => !t.left, KeyB: () => true }[e.code];
   if (e.code === 'KeyP') setPlaying(!playing);
   else if (e.code === 'KeyS') seek(-leadIn);
   else if (e.code === 'KeyO') tapLoop();
+  else if (e.code === 'KeyA') toggleRepeat();
   else if (hand) {
     const pick = song.tracks.map((t, i) => hand(t) ? i : -1).filter(i => i >= 0);
     if (!pick.length) return;
