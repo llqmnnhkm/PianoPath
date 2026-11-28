@@ -534,9 +534,10 @@ async function showScoreView() {
     await osmd.load(forSong.xml);
     if (scoreFor !== forSong) return; // another song was opened while this one loaded
     osmd.render();
-    // walk the score once to learn when each cursor stop is played
-    const it = osmd.cursor.Iterator, ts = [];
-    for (osmd.cursor.reset(); !it.EndReached; it.moveToNext()) ts.push(it.currentTimeStamp.RealValue);
+    // walk the score once with the cursor itself (it skips hidden notes) to learn when each stop is played
+    osmd.FollowCursor = false; // no scrolling while walking
+    const c0 = osmd.cursor, ts = [];
+    for (c0.reset(); !c0.Iterator.EndReached && ts.length < 100000; c0.next()) ts.push(c0.Iterator.currentTimeStamp.RealValue);
     stops = cursorStops(ts, forSong.spq);
     osmd.cursors.forEach(c => c.show());
     scoreMsg('');
@@ -551,8 +552,15 @@ function placeCursor() {
   if (!osmd || !stops.length || $('scoreView').hidden) return;
   try {
     stopIdx = stopAt(stops, clock);
-    for (const c of osmd.cursors) { c.reset(); for (let k = 0; k < stops[stopIdx].steps; k++) c.Iterator.moveToNext(); c.update(); }
+    moveCursors(stops[stopIdx].steps, true);
   } catch (e) { console.warn('score cursor', e); stops = []; } // never let the score break playback
+}
+// Move both cursors `moves` notes on (from the start if `reset`), then scroll the column into view once.
+function moveCursors(moves, reset) {
+  osmd.FollowCursor = false;
+  for (const c of osmd.cursors) { if (reset) c.reset(); for (let k = 0; k < moves; k++) c.next(); }
+  osmd.FollowCursor = true; // off by default in OSMD: without it the page doesn't scroll along
+  osmd.cursor.update();
 }
 // While playing: move the cursors on when the clock reaches the next stop.
 function followScore() {
@@ -560,7 +568,7 @@ function followScore() {
   try {
     const next = stopAt(stops, clock), moves = stops[next].steps - stops[stopIdx].steps;
     stopIdx = next;
-    for (const c of osmd.cursors) { for (let k = 0; k < moves; k++) c.Iterator.moveToNext(); c.update(); }
+    moveCursors(moves, false);
   } catch (e) { console.warn('score cursor', e); stops = []; }
 }
 

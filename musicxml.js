@@ -2,6 +2,16 @@
 // beat(i) = time of beat i, bar = beats per bar, pedal = [[down, up], …].
 import { pedalSpans, applyPedal } from './pedal.js';
 const STEP = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+const TYPE = { breve: 8, whole: 4, half: 2, quarter: 1, eighth: 0.5, '16th': 0.25, '32nd': 0.125, '64th': 0.0625 }; // quarters
+
+// A note's length in quarters from its written type, dots and tuplet ratio (for files whose <duration> can't be trusted).
+function typeLength(el) {
+  const base = TYPE[el.querySelector(':scope > type')?.textContent.trim()];
+  if (base === undefined) return null;
+  const dots = el.querySelectorAll(':scope > dot').length, tm = el.querySelector(':scope > time-modification');
+  const ratio = tm ? (parseFloat(tm.querySelector('normal-notes')?.textContent) || 1) / (parseFloat(tm.querySelector('actual-notes')?.textContent) || 1) : 1;
+  return base * (2 - 0.5 ** dots) * ratio;
+}
 
 export function parseMusicXML(doc) {
   // shortcut: one tempo and one time signature for the whole piece, repeats played once, dynamics ignored
@@ -14,14 +24,18 @@ export function parseMusicXML(doc) {
   doc.querySelectorAll('part').forEach((part, p) => {
     const partName = doc.querySelector(`score-part[id="${part.id}"] part-name`)?.textContent || `Part ${p + 1}`;
     let divisions = 1, pos = 0, chordStart = 0; // pos in quarter notes
+    let zeroDivisions = false; // Audiveris sometimes writes <divisions>0</divisions>: then note lengths come from their <type>
     const tied = new Map(); // "track:midi" -> note still waiting for its tie stop
 
     for (const measure of part.querySelectorAll(':scope > measure')) {
       let far = pos; // furthest point any voice reaches in this measure
       for (const el of measure.children) {
         const num = sel => parseFloat(el.querySelector(sel)?.textContent) || 0;
-        const dur = num(':scope > duration') / divisions;
-        if (el.tagName === 'attributes') divisions = num('divisions') || divisions;
+        const dur = (zeroDivisions && el.tagName === 'note' && typeLength(el)) || num(':scope > duration') / divisions;
+        if (el.tagName === 'attributes' && el.querySelector('divisions')) {
+          zeroDivisions = !(num('divisions') > 0);
+          if (!zeroDivisions) divisions = num('divisions');
+        }
         else if (el.tagName === 'backup') pos -= dur;
         else if (el.tagName === 'forward') { pos += dur; far = Math.max(far, pos); }
         else if (el.tagName === 'direction') {

@@ -67,7 +67,7 @@ python -m http.server 8000
 
 Then open http://localhost:8000. Web MIDI works on `localhost` and HTTPS only.
 
-The parser test is at http://localhost:8000/test/test.html and should show nine `PASS` lines.
+The parser test is at http://localhost:8000/test/test.html and should show ten `PASS` lines.
 
 ## Known limits
 
