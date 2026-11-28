@@ -39,6 +39,7 @@ Notes:
 
 - **You play:** tick the tracks you want to play, for example only the right hand. With **App plays other parts** on, the app plays the unticked parts for you.
 - **View → Sheet music:** notes scroll along a grand staff (treble and bass) to the red play line, to practise reading music. Each note has a bar showing how long to hold it, and black keys show as ♯. **View → Falling notes** drops bars onto the keys instead. Both views work with every mode.
+- **View → Score with cursor:** shows the real engraved score, like printed sheet music, with a blue column on the notes being played and the current bar lightly shaded. The page scrolls along by itself. It needs a MusicXML file (MIDI files have no score) and an internet connection the first time, to load the score library. Finger numbers show when the file has them. The app's own suggested fingering only shows on the keyboard and falling bars.
 - **Updates:** when a new version is published, an **Update available** button appears. Tap it to refresh. There's no need to close the app.
 - **Wait for me:** the notes stop at the red line until you press every key of that chord.
 - **Play along:** the song keeps going.
@@ -66,7 +67,7 @@ python -m http.server 8000
 
 Then open http://localhost:8000. Web MIDI works on `localhost` and HTTPS only.
 
-The parser test is at http://localhost:8000/test/test.html and should show seven `PASS` lines.
+The parser test is at http://localhost:8000/test/test.html and should show nine `PASS` lines.
 
 ## Known limits
 

@@ -3,6 +3,7 @@ import { parseMusicXML, unzipMxl } from './musicxml.js';
 import { pedalSpans, applyPedal } from './pedal.js';
 import { newRun, strike, settle } from './score.js';
 import { autoFinger, whitePos } from './fingering.js';
+import { cursorStops, stopAt } from './cursor.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('stage'), ctx = canvas.getContext('2d');
@@ -29,6 +30,7 @@ function layout() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const ww = W / 52; // white keys on an 88-key piano
   kbTop = H - Math.min(ww * 5.5, H * 0.3);
+  $('scoreView').style.height = kbTop + 'px';
   let wi = 0;
   for (const m of MIDIS) keys[m] = isBlack(m) ? { x: wi * ww - ww * 0.3, w: ww * 0.6, black: true } : { x: wi++ * ww, w: ww };
 }
@@ -170,6 +172,7 @@ function frame(now) {
     }
     if (mode !== 'listen') settle(run, clock - WIN * speed);
     if (clock > end + 1) { finishRun(true); setPlaying(false); }
+    if (stops.length) followScore();
     if (!scrubbing) $('seek').value = clock;
   }
   if (song) showScore();
@@ -185,6 +188,7 @@ function seek(t) {
   run.whole = clock <= (mine[0]?.time ?? 0); // started before the first note
   $('seek').value = clock;
   silence();
+  placeCursor();
 }
 
 // Group the player's notes into steps: notes starting within 50 ms form one chord to press together.
@@ -292,7 +296,9 @@ async function load(name, buffer) {
       const xml = /\.mxl$/i.test(name) ? await unzipMxl(buffer) : new TextDecoder().decode(buffer);
       const doc = new DOMParser().parseFromString(xml, 'application/xml');
       if (doc.querySelector('parsererror')) throw new Error('not valid MusicXML');
-      setSong(name, parseMusicXML(doc));
+      const s = parseMusicXML(doc);
+      s.xml = xml; // kept for the score view
+      setSong(name, s);
     } else throw new Error('use a .mid, .midi, .musicxml, .xml or .mxl file');
     return true;
   } catch (e) {
@@ -444,6 +450,7 @@ function setSong(name, s) {
   clock = -leadIn;
   buildSteps();
   setPlaying(false);
+  showScoreView();
 }
 
 // ---------- piano input (Web MIDI) ----------
@@ -491,6 +498,72 @@ canvas.addEventListener('pointerdown', e => {
 });
 addEventListener('pointerup', () => { scrubbing = false; if (mouseKey !== null) noteOff(mouseKey); mouseKey = null; });
 
+// ---------- score view ----------
+// The song's MusicXML engraved by OpenSheetMusicDisplay, with a column cursor on the notes being played and the
+// current bar lightly shaded. The library (about 1.5 MB) loads only the first time this view is chosen.
+// shortcut: tapping a bar doesn't jump there yet, and the app's suggested fingering isn't drawn in the score
+// (only fingering written in the file is); add both if the score view becomes the main way to practise.
+const OSMD_URL = 'https://cdn.jsdelivr.net/npm/opensheetmusicdisplay@3.0.0/build/opensheetmusicdisplay.min.js';
+let osmdLib = null, osmd = null, scoreFor = null, stops = [], stopIdx = 0;
+const loadOSMD = () => osmdLib ??= new Promise((ok, fail) => {
+  const s = Object.assign(document.createElement('script'), { src: OSMD_URL });
+  s.onload = () => ok(window.opensheetmusicdisplay);
+  s.onerror = () => { osmdLib = null; s.remove(); fail(new Error('could not load the score library (are you online?)')); };
+  document.head.append(s);
+});
+const scoreMsg = text => { $('scoreMsg').textContent = text; };
+
+async function showScoreView() {
+  const box = $('scoreView');
+  box.hidden = $('view').value !== 'score';
+  if (box.hidden || !song || scoreFor === song) return;
+  const forSong = scoreFor = song; stops = [];
+  $('osmd').hidden = true;
+  if (!song.xml) return scoreMsg('This view needs a MusicXML score (.musicxml, .xml or .mxl). MIDI files have no sheet music: use Falling notes or Sheet music.');
+  scoreMsg('Loading the score…');
+  try {
+    const lib = await loadOSMD();
+    if (scoreFor !== forSong) return; // another song was opened meanwhile
+    osmd ??= new lib.OpenSheetMusicDisplay($('osmd'), {
+      autoResize: true, backend: 'svg', drawTitle: false, drawComposer: false, drawCredits: false, drawPartNames: false,
+      cursorsOptions: [{ type: 0, color: '#2563eb', alpha: 0.45, follow: true },   // the column on the notes being played
+                       { type: 3, color: '#60a5fa', alpha: 0.12, follow: false }], // the current bar, lightly shaded
+      onRender: () => placeCursor(), // a re-render (window resized) puts the cursors back at the start
+    });
+    $('osmd').hidden = false;
+    await osmd.load(forSong.xml);
+    if (scoreFor !== forSong) return; // another song was opened while this one loaded
+    osmd.render();
+    // walk the score once to learn when each cursor stop is played
+    const it = osmd.cursor.Iterator, ts = [];
+    for (osmd.cursor.reset(); !it.EndReached; it.moveToNext()) ts.push(it.currentTimeStamp.RealValue);
+    stops = cursorStops(ts, forSong.spq);
+    osmd.cursors.forEach(c => c.show());
+    scoreMsg('');
+    placeCursor();
+  } catch (e) {
+    if (scoreFor === forSong) { scoreFor = null; $('osmd').hidden = true; scoreMsg(`Could not show the score: ${e.message}`); }
+  }
+}
+
+// Put the cursors on the stop for `clock` (after a jump, a new song or a re-render).
+function placeCursor() {
+  if (!osmd || !stops.length || $('scoreView').hidden) return;
+  try {
+    stopIdx = stopAt(stops, clock);
+    for (const c of osmd.cursors) { c.reset(); for (let k = 0; k < stops[stopIdx].steps; k++) c.Iterator.moveToNext(); c.update(); }
+  } catch (e) { console.warn('score cursor', e); stops = []; } // never let the score break playback
+}
+// While playing: move the cursors on when the clock reaches the next stop.
+function followScore() {
+  if ($('scoreView').hidden || stopIdx + 1 >= stops.length || stops[stopIdx + 1].time > clock + 1e-6) return;
+  try {
+    const next = stopAt(stops, clock), moves = stops[next].steps - stops[stopIdx].steps;
+    stopIdx = next;
+    for (const c of osmd.cursors) { for (let k = 0; k < moves; k++) c.Iterator.moveToNext(); c.update(); }
+  } catch (e) { console.warn('score cursor', e); stops = []; }
+}
+
 // ---------- controls ----------
 $('file').onchange = e => { const f = e.target.files[0]; if (f) openFile(f); e.target.value = ''; };
 $('libraryBtn').onclick = showLibrary;
@@ -524,7 +597,7 @@ addEventListener('resize', layout);
 // ---------- updates ----------
 // Compare the files this page runs with the server's copy. Fetching with cache:'reload' also refreshes the
 // browser cache, so the Update button's reload is guaranteed to get the new version.
-const FILES = ['index.html', 'app.js', 'musicxml.js', 'pedal.js', 'score.js', 'fingering.js', 'style.css'];
+const FILES = ['index.html', 'app.js', 'musicxml.js', 'pedal.js', 'score.js', 'fingering.js', 'cursor.js', 'style.css'];
 const snapshot = cache => Promise.all(FILES.map(f => fetch(f, { cache }).then(r => r.text()))).then(t => t.join('\0'));
 const running = snapshot('force-cache');
 async function checkForUpdate() {
@@ -533,7 +606,7 @@ async function checkForUpdate() {
 setInterval(checkForUpdate, 5 * 60 * 1000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkForUpdate(); });
 $('update').onclick = () => location.reload();
-$('view').onchange = e => e.target.blur(); // so Space goes back to play/pause
+$('view').onchange = e => { e.target.blur(); showScoreView(); }; // blur: so Space goes back to play/pause
 
 layout();
 connectMidi();

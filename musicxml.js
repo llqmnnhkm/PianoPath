@@ -17,12 +17,13 @@ export function parseMusicXML(doc) {
     const tied = new Map(); // "track:midi" -> note still waiting for its tie stop
 
     for (const measure of part.querySelectorAll(':scope > measure')) {
+      let far = pos; // furthest point any voice reaches in this measure
       for (const el of measure.children) {
         const num = sel => parseFloat(el.querySelector(sel)?.textContent) || 0;
         const dur = num(':scope > duration') / divisions;
         if (el.tagName === 'attributes') divisions = num('divisions') || divisions;
         else if (el.tagName === 'backup') pos -= dur;
-        else if (el.tagName === 'forward') pos += dur;
+        else if (el.tagName === 'forward') { pos += dur; far = Math.max(far, pos); }
         else if (el.tagName === 'direction') {
           const t = (pos + num(':scope > offset') / divisions) * spq;
           for (const ped of el.querySelectorAll('pedal')) {
@@ -35,7 +36,7 @@ export function parseMusicXML(doc) {
         else if (el.tagName === 'note' && !el.querySelector(':scope > grace, :scope > cue')) {
           const isChord = !!el.querySelector(':scope > chord');
           const start = isChord ? chordStart : pos;
-          if (!isChord) { chordStart = pos; pos += dur; }
+          if (!isChord) { chordStart = pos; pos += dur; far = Math.max(far, pos); }
           const step = el.querySelector('pitch > step')?.textContent;
           if (!step) continue; // rest or unpitched
 
@@ -60,13 +61,14 @@ export function parseMusicXML(doc) {
           if (ties.includes('start')) tied.set(key, note); else tied.delete(key);
         }
       }
+      pos = far; // the next measure starts where the longest voice ended, even if the last voice written is shorter
     }
   });
 
   notes.sort((a, b) => a.time - b.time || a.midi - b.midi);
   const pedal = pedalSpans(cc);
   applyPedal(notes, pedal);
-  return { notes, tracks, pedal, beat: i => i * 4 / beatType * spq, bar };
+  return { notes, tracks, pedal, beat: i => i * 4 / beatType * spq, bar, spq };
 }
 
 // .mxl is a zip holding the MusicXML; read its central directory and inflate with the browser's DecompressionStream.

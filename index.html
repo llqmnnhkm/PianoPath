@@ -21,6 +21,7 @@
       <select id="view">
         <option value="fall">Falling notes</option>
         <option value="sheet">Sheet music</option>
+        <option value="score">Score with cursor</option>
       </select>
     </label>
     <label>Mode
@@ -46,7 +47,10 @@
     <input id="seek" type="range" min="0" max="1" step="0.01" value="0" aria-label="Song position" disabled>
   </div>
 
-  <canvas id="stage"></canvas>
+  <div id="stageWrap">
+    <canvas id="stage"></canvas>
+    <div id="scoreView" hidden><p id="scoreMsg"></p><div id="osmd"></div></div>
+  </div>
 
   <dialog id="library" aria-labelledby="libTitle">
     <h2 id="libTitle">Library</h2>
