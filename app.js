@@ -547,12 +547,13 @@ $('bookFiles').onchange = async e => {
     const check = await needsCheck(f.name, buffer);
     await keep('book', { name: currentBook ? `${currentBook}/${f.name}` : f.name, buffer, check }).catch(err => alert(`Could not add ${f.name}: ${err.message}`));
   }
-  // a .json of page notes, { "12": { "title": …, "tips": … } } by page number, fills titles and tips you haven't written yourself
+  // a .json of page notes, { "12": { "title": …, "tips": … } } by page number, or "12.2" for a page's 2nd piece,
+  // fills titles and tips you haven't written yourself
   for (const f of picked.filter(f => /\.json$/i.test(f.name))) {
     let notes;
     try { notes = JSON.parse(await f.text()); } catch (err) { alert(`Could not read ${f.name}: ${err.message}`); continue; }
     for (const p of await bookEntries()) {
-      const n = notes[pageOf(p.name)[0]];
+      const [page, k] = pageOf(p.name), n = notes[`${page}.${k}`] ?? notes[page];
       if (!n || (p.title || !n.title) && (p.tips || !n.tips)) continue; // nothing to fill in
       p.title ||= n.title; p.tips ||= n.tips;
       await keep('book', p).catch(() => {});
