@@ -816,10 +816,13 @@ $('seek').addEventListener('pointerdown', () => { scrubbing = true; });
 $('seek').oninput = e => seek(+e.target.value);
 addEventListener('keydown', e => {
   if (e.code === 'Space' && e.target === document.body) { e.preventDefault(); setPlaying(!playing); return; }
-  // shortcuts: P play / pause, S restart, O loop, A loop song; L / R / B = left hand, right hand, both; arrows = 5 s back / on; [ and ] = loop start / end
+  // shortcuts: P play / pause, S restart, O loop, A loop song; L / R / B = left hand, right hand, both; arrows = 5 s back / on; [ and ] = loop start / end;
+  // J / K = previous / next book piece
   if (!song || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input, select, textarea')) return;
   const hand = { KeyL: t => t.left, KeyR: t => !t.left, KeyB: () => true }[e.code];
-  if (e.code === 'KeyP') setPlaying(!playing);
+  const step = { KeyJ: 'prevPiece', KeyK: 'nextPiece' }[e.code];
+  if (step) { if (!$(step).hidden && !$(step).disabled) $(step).click(); }
+  else if (e.code === 'KeyP') setPlaying(!playing);
   else if (e.code === 'KeyS') seek(-leadIn);
   else if (e.code === 'KeyO') tapLoop();
   else if (e.code === 'KeyA') toggleRepeat();
