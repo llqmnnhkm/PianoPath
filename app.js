@@ -523,15 +523,15 @@ $('bookFiles').onchange = async e => {
     const pic = notesFor(pics, p.name);
     if (pic && pic !== p.pic) { p.pic = pic; await keep('book', p).catch(err => alert(`Could not add the picture for ${p.name}: ${err.message}`)); }
   }
-  // a .json of page notes, { "12": { "title": …, "tips": … } } by page number, or "12.2" for a page's 2nd piece,
-  // fills titles and tips you haven't written yourself
+  // a .json of page notes, { "12": { "title": …, "tips": …, "hands": … } } by page number, or "12.2" for a page's 2nd piece,
+  // fills titles and tips you haven't written yourself; "hands" (where the hands rest, from the book) always takes the file's
   for (const f of picked.filter(f => /\.json$/i.test(f.name))) {
     let notes;
     try { notes = JSON.parse(await f.text()); } catch (err) { alert(`Could not read ${f.name}: ${err.message}`); continue; }
     for (const p of await bookEntries()) {
       const n = notesFor(notes, p.name);
-      if (!n || (p.title || !n.title) && (p.tips || !n.tips)) continue; // nothing to fill in
-      p.title ||= n.title; p.tips ||= n.tips;
+      if (!n || (p.title || !n.title) && (p.tips || !n.tips) && (!n.hands || n.hands === p.hands)) continue; // nothing to fill in
+      p.title ||= n.title; p.tips ||= n.tips; p.hands = n.hands ?? p.hands;
       await keep('book', p).catch(() => {});
     }
   }
@@ -541,6 +541,7 @@ $('bookFiles').onchange = async e => {
 function showNotes(e) {
   $('pageNotes').hidden = !e; // set before the score is drawn, so it is laid out in the width that's left
   $('pageTitle').value = e?.title ?? ''; $('pageTips').value = e?.tips ?? '';
+  $('pageHands').hidden = !e?.hands; $('pageHands').textContent = e?.hands ?? '';
   $('pagePic').hidden = !e?.pic; $('pagePic').src = e?.pic ?? '';
 }
 $('pageTitle').onchange = $('pageTips').onchange = async () => {
