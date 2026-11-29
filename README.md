@@ -66,6 +66,7 @@ Notes:
   - If a MusicXML score has fingering, the app uses it. Where only some notes have numbers (common after scanning), the app fills in the rest, keeping your hand where the score's numbers put it.
   - Otherwise, including for every MIDI file, the app suggests fingering. It keeps your hand over five white keys and moves it only when the next notes don't fit. It never passes the thumb under or a finger over, so a teacher's fingering may be better for fast scales.
   - Which hand plays a track comes from its name ("left hand") or, for MIDI, from how low its notes are.
+- **Key names:** every white key shows its letter (C, D, E, F, G, A, B) at the bottom. Each C also shows its octave, so **C4** is middle C.
 - **Keyboard colours:** green means correct and held. Amber means a key that isn't in the song right now. A track's colour means press this key now.
 - Press **Space** to play or pause. Drag the bar to jump around the song.
 

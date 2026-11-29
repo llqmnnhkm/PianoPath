@@ -131,7 +131,8 @@ function draw() {
   for (const m of MIDIS) if (!keys[m].black) {
     const k = keys[m];
     ctx.fillStyle = fill(m, '#f4f4f5'); ctx.fillRect(k.x + 0.5, kbTop, k.w - 1, H - kbTop);
-    if (m % 12 === 0) { ctx.fillStyle = '#71717a'; ctx.fillText('C' + (m / 12 - 1), k.x + k.w / 2, H - 4); }
+    const c = m % 12 === 0; // every white key shows its letter; each C also gets its octave (C4 = middle C), a bit darker
+    ctx.fillStyle = c ? '#3f3f46' : '#71717a'; ctx.fillText(NAMES[m % 12] + (c ? m / 12 - 1 : ''), k.x + k.w / 2, H - 4);
   }
   for (const m of MIDIS) if (keys[m].black) {
     ctx.fillStyle = fill(m, '#18181b'); ctx.fillRect(keys[m].x, kbTop, keys[m].w, (H - kbTop) * 0.62);
