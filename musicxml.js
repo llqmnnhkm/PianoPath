@@ -1,4 +1,5 @@
-// MusicXML -> { notes: [{ midi, time, duration, track, finger? }], tracks: [{ name }], pedal, beat, bar }, times in seconds.
+// MusicXML -> { notes: [{ midi, time, duration, track, finger? }], tracks: [{ name }], pedal, beat, bar, elOf }, times in seconds.
+// elOf: note -> its <note> element, so the app's finger numbers can be written into the score.
 // beat(i) = time of beat i, bar = beats per bar, pedal = [[down, up], …].
 import { pedalSpans, applyPedal } from './pedal.js';
 const STEP = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
@@ -23,6 +24,9 @@ export function parseMusicXML(doc) {
   const tempo = parseFloat(doc.querySelector('sound[tempo]')?.getAttribute('tempo')) || 120;
   const spq = 60 / tempo; // seconds per quarter note
   const [bar, beatType] = ['time > beats', 'time > beat-type'].map(s => parseInt(doc.querySelector(s)?.textContent) || 4);
+  // a scan's finger numbers are often misread (Audiveris reads a printed 1 as 4, or 0): drop them, the app suggests its own
+  if ([...doc.querySelectorAll('encoding > software')].some(s => /audiveris/i.test(s.textContent))) doc.querySelectorAll('fingering').forEach(f => f.remove());
+  const elOf = new Map();
   const notes = [], tracks = [], trackIds = new Map(), cc = [], bars = []; // bars: start of each measure, in seconds
   let odd = 0; // notes, rests or gaps whose length a score can't draw (a sign of a bad scan; the score view trips on them)
 
@@ -78,6 +82,7 @@ export function parseMusicXML(doc) {
           if (note) note.duration = (start + dur) * spq - note.time;
           else {
             notes.push(note = { midi, time: start * spq, duration: dur * spq, track });
+            elOf.set(note, el);
             const finger = el.querySelector(':scope > notations technical fingering')?.textContent.trim();
             if (/^[1-5]$/.test(finger)) note.finger = finger; // scans can misread it as 0 or 6
           }
@@ -91,7 +96,15 @@ export function parseMusicXML(doc) {
   notes.sort((a, b) => a.time - b.time || a.midi - b.midi);
   const pedal = pedalSpans(cc);
   applyPedal(notes, pedal);
-  return { notes, tracks, pedal, beat: i => i * 4 / beatType * spq, bar, spq, bars, odd };
+  return { notes, tracks, pedal, beat: i => i * 4 / beatType * spq, bar, spq, bars, odd, elOf };
+}
+
+// Write a finger number into a <note> that has none, so the engraved score shows it.
+export function addFinger(el, finger) {
+  if (!el || el.querySelector('fingering')) return;
+  const doc = el.ownerDocument, child = (parent, tag, before = null) => parent.querySelector(`:scope > ${tag}`) ?? parent.insertBefore(doc.createElement(tag), before);
+  const technical = child(child(el, 'notations', el.querySelector(':scope > lyric, :scope > play')), 'technical'); // notations go before lyrics
+  technical.appendChild(doc.createElement('fingering')).textContent = finger;
 }
 
 // .mxl is a zip holding the MusicXML; read its central directory and inflate with the browser's DecompressionStream.

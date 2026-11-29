@@ -68,6 +68,7 @@
       <aside id="pageNotes" hidden>
         <input id="pageTitle" aria-label="Title of this page" placeholder="Title, e.g. Playing on the grand staff">
         <textarea id="pageTips" aria-label="Your notes for this page" placeholder="Your notes and tips for this page"></textarea>
+        <img id="pagePic" alt="This page's picture from your book" hidden>
       </aside>
     </div>
   </div>
@@ -89,7 +90,7 @@
       <button id="newBook">New book…</button>
       <button id="deleteBook">Delete book</button>
       <label>Title <input id="bookTitle" maxlength="60"></label>
-      <label class="btn">Add pages…<input id="bookFiles" type="file" multiple accept=".mxl,.musicxml,.xml,.mid,.midi,.json" hidden></label>
+      <label class="btn">Add pages…<input id="bookFiles" type="file" multiple accept=".mxl,.musicxml,.xml,.mid,.midi,.json,.png,.jpg,.jpeg,.webp" hidden></label>
       <button id="bookNext">Next piece</button>
       <span id="bookProgress"></span>
     </div>

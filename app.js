@@ -1,5 +1,5 @@
 import { Midi } from 'https://esm.sh/@tonejs/midi@2.0.28';
-import { parseMusicXML, unzipMxl, joinScores } from './musicxml.js';
+import { parseMusicXML, unzipMxl, joinScores, addFinger } from './musicxml.js';
 import { pedalSpans, applyPedal } from './pedal.js';
 import { newRun, strike, settle } from './score.js';
 import { autoFinger } from './fingering.js';
@@ -331,7 +331,7 @@ async function parseSong(name, buffer, more = []) { // more: further pages of th
         return doc;
       }));
       const doc = joinScores(pages), s = parseMusicXML(doc);
-      s.xml = new XMLSerializer().serializeToString(doc); // kept for the score view
+      s.doc = doc; // for the score view, once the finger numbers are in
       return s;
     }
     throw new Error('use a .mid, .midi, .musicxml, .xml or .mxl file');
@@ -517,6 +517,15 @@ $('bookFiles').onchange = async e => {
     const check = await needsCheck(f.name, buffer);
     await keep('book', { name: currentBook ? `${currentBook}/${f.name}` : f.name, buffer, check }).catch(err => alert(`Could not add ${f.name}: ${err.message}`));
   }
+  // pictures named by page ("page 008.jpg"), like a hand-position diagram cut from the book: shown under the notes.
+  // Kept in the entry as a data URL, so it syncs with it (Firestore's 1 MB limit: keep pictures small).
+  const pics = {};
+  for (const f of picked.filter(f => /.(png|jpe?g|webp)$/i.test(f.name)))
+    pics[pageOf(f.name)[0]] = await new Promise(ok => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(f); });
+  for (const p of Object.keys(pics).length ? await bookEntries() : []) {
+    const pic = notesFor(pics, p.name);
+    if (pic && pic !== p.pic) { p.pic = pic; await keep('book', p).catch(err => alert(`Could not add the picture for ${p.name}: ${err.message}`)); }
+  }
   // a .json of page notes, { "12": { "title": …, "tips": … } } by page number, or "12.2" for a page's 2nd piece,
   // fills titles and tips you haven't written yourself
   for (const f of picked.filter(f => /\.json$/i.test(f.name))) {
@@ -535,6 +544,7 @@ $('bookFiles').onchange = async e => {
 function showNotes(e) {
   $('pageNotes').hidden = !e; // set before the score is drawn, so it is laid out in the width that's left
   $('pageTitle').value = e?.title ?? ''; $('pageTips').value = e?.tips ?? '';
+  $('pagePic').hidden = !e?.pic; $('pagePic').src = e?.pic ?? '';
 }
 $('pageTitle').onchange = $('pageTips').onchange = async () => {
   const e = bookPiece && await songStore('readonly', s => s.get(bookPiece), 'book');
@@ -573,6 +583,10 @@ function setSong(name, s, piece) {
     t.left = /left/i.test(t.name) || (!/right/i.test(t.name) && ns.reduce((a, n) => a + n.midi, 0) / ns.length < 60);
     autoFinger(ns, t.left); // fills in only the notes without a finger number
   });
+  if (s.doc) { // the score view shows the same finger numbers as the falling bars
+    for (const n of s.notes) addFinger(s.elOf.get(n), n.finger);
+    s.xml = new XMLSerializer().serializeToString(s.doc);
+  }
   s.bars ??= s.clicks.filter(c => c.accent && c.time >= 0).map(c => c.time); // MIDI: bars from the time signature
   if (!s.bars.length) s.bars = [0];
   s.bpm ??= s.spq ? 60 / s.spq : 120;
@@ -650,8 +664,7 @@ addEventListener('pointerup', () => { scrubbing = false; if (mouseKey !== null) 
 // ---------- score view ----------
 // The song's MusicXML engraved by OpenSheetMusicDisplay, with a column cursor on the notes being played and the
 // current bar lightly shaded. The library (about 1.5 MB) loads only the first time this view is chosen.
-// shortcut: tapping a bar doesn't jump there yet, and the app's suggested fingering isn't drawn in the score
-// (only fingering written in the file is); add both if the score view becomes the main way to practise.
+// shortcut: tapping a bar doesn't jump there yet; add it if the score view becomes the main way to practise.
 const OSMD_URL = 'https://cdn.jsdelivr.net/npm/opensheetmusicdisplay@3.0.0/build/opensheetmusicdisplay.min.js';
 let osmdLib = null, osmd = null, scoreFor = null, stops = [], stopIdx = 0;
 const loadOSMD = () => osmdLib ??= new Promise((ok, fail) => {
@@ -674,7 +687,8 @@ async function showScoreView() {
     const lib = await loadOSMD();
     if (scoreFor !== forSong) return; // another song was opened meanwhile
     osmd ??= new lib.OpenSheetMusicDisplay($('osmd'), {
-      autoResize: true, backend: 'svg', drawTitle: false, drawComposer: false, drawCredits: false, drawPartNames: false,
+      autoResize: true, backend: 'svg', fingeringPosition: 'auto', drawMeasureNumbers: false, // RH finger numbers above, LH below, as in method books; no bar numbers to mistake for them
+       drawTitle: false, drawComposer: false, drawCredits: false, drawPartNames: false,
       cursorsOptions: [{ type: 0, color: '#2563eb', alpha: 0.45, follow: true },   // the column on the notes being played
                        { type: 3, color: '#60a5fa', alpha: 0.12, follow: false }], // the current bar, lightly shaded
       onRender: () => placeCursor(), // a re-render (window resized) puts the cursors back at the start

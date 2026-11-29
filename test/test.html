@@ -4,7 +4,7 @@
 <!-- Serve the repo (python -m http.server) and open /test/test.html. Covers chords, rests, grace, ties, backup/forward, divisions change, staves, .mxl. -->
 <pre id="out">running…</pre>
 <script type="module">
-  import { parseMusicXML, unzipMxl, joinScores } from '../musicxml.js';
+  import { parseMusicXML, unzipMxl, joinScores, addFinger } from '../musicxml.js';
   import { pedalSpans, applyPedal } from '../pedal.js';
   import { newRun, strike, settle } from '../score.js';
   import { autoFinger } from '../fingering.js';
@@ -48,6 +48,18 @@
       </measure></part></score-partwise>`);
     const got = [x.notes.map(n => n.finger ?? '-').join(''), x.notes.map(n => n.sound ?? n.duration).join(','), JSON.stringify(x.pedal), x.bar, x.beat(2)].join(' ');
     results.push(got === '1-- 2,1,1 [[0.01,2]] 3 2' ? 'PASS fingering/pedal/beats' : `FAIL fingering/pedal/beats: got ${got}`);
+    // a scan's finger numbers are dropped; the app's numbers go into the score, before the lyric, and never over one already there
+    const scanDoc = new DOMParser().parseFromString(`<score-partwise><identification><encoding><software>Audiveris 5.11.0</software></encoding></identification>
+      <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>1</divisions></attributes>
+        <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><notations><technical><fingering>4</fingering></technical></notations><lyric><text>la</text></lyric></note>
+        <note><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration><lyric><text>la</text></lyric></note>
+      </measure></part></score-partwise>`, 'application/xml'), sc = parseMusicXML(scanDoc);
+    const scanned = sc.notes.map(n => n.finger ?? '-').join('');
+    sc.notes.forEach((n, i) => addFinger(sc.elOf.get(n), String(i + 1)));
+    addFinger(sc.elOf.get(sc.notes[0]), '5'); // already has one: left alone
+    const written = [...scanDoc.querySelectorAll('note')].map(el => [...el.children].map(c => c.tagName === 'notations' ? `notations(${c.textContent.trim()})` : c.tagName).slice(2).join(' ')).join(' | ');
+    const wantXml = 'notations(1) lyric | notations(2) lyric';
+    results.push(scanned === '--' && written === wantXml ? 'PASS scan fingering' : `FAIL scan fingering: got ${scanned} / ${written}`);
 
     // score: C hit 100 ms late, a wrong key, D pressed 0.5 s late (outside the window, so wrong + missed), E never played
     const notes = [{ midi: 60, time: 1 }, { midi: 62, time: 2 }, { midi: 64, time: 3 }], run = newRun(notes, 0);
