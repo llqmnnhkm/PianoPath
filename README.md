@@ -31,7 +31,7 @@ Notes:
 - **Book** (its own button next to Library): for working through a method book you own, page by page. Convert the pages yourself (for example with Audiveris), then tap **Add pages…** and select all the files at once.
   - Files named `page 034.mxl`, or `page 034.mvt2.mxl` for a page's second piece, are listed in page order. Other names are listed after them.
   - You **pass** a piece by playing it from the start in **Play along**, at 100% speed, with every track ticked, and getting at least 90% right. Each piece shows your best score.
-  - Pieces that look badly recognised (very few notes per bar) or can't be read are marked **needs checking** when you add them. Compare them with your printed page, fix them in Audiveris or MuseScore, and tap **Mark OK**. **Flag** marks any other piece. Pages Audiveris couldn't read at all aren't in the list.
+  - Pieces that look badly recognised (very few notes per bar, or note lengths no score can show, which also stop **Score with cursor**) or can't be read are marked **needs checking** when you add them. Compare them with your printed page, fix them in Audiveris or MuseScore, and tap **Mark OK**. **Flag** marks any other piece. Pages Audiveris couldn't read at all aren't in the list.
   - In **Score with cursor**, a book piece has a box beside the score for the page's title and your own notes and tips. They're saved with the piece, show in the Book list and beside the title, and are synced when you're signed in. To fill many pages at once, pick a notes file (`.json`, like `{ "12": { "title": "…", "tips": "…" } }` by page number, or `"12.2"` for the second piece on page 12) in **Add pages…**. It only fills in titles and tips you haven't written yourself.
   - A page whose title ends in **(continued)** is joined to the piece before it: the pages are listed, played and scored as one piece (like "Pages 104–105"). Its best score, title and notes are kept on the first page.
   - **More than one book:** tap **New book…**, give it a name (like "Alfred Level 2"), then **Add pages…**. Switch books with the **Book** list. Each book has its own pages, notes and progress. The first book is named in the **Title** box. **Delete book** removes the book shown, with all its pages, scores and notes (from your account too, when signed in).
@@ -106,7 +106,7 @@ python -m http.server 8000
 
 Then open http://localhost:8000. Web MIDI works on `localhost` and HTTPS only.
 
-The parser test is at http://localhost:8000/test/test.html and should show thirteen `PASS` lines.
+The parser test is at http://localhost:8000/test/test.html and should show sixteen `PASS` lines.
 
 ## Known limits
 

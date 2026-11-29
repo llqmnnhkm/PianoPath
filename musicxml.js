@@ -12,6 +12,9 @@ function typeLength(el) {
   const ratio = tm ? (parseFloat(tm.querySelector('normal-notes')?.textContent) || 1) / (parseFloat(tm.querySelector('actual-notes')?.textContent) || 1) : 1;
   return base * (2 - 0.5 ** dots) * ratio;
 }
+// Lengths (in quarters) a score can draw: plain, dotted or double-dotted note values, and their triplets.
+const DRAWABLE = Object.values(TYPE).flatMap(b => [b, b * 1.5, b * 1.75]).flatMap(q => [q, q * 2 / 3]);
+const drawable = q => DRAWABLE.some(d => Math.abs(d - q) < 1e-6);
 
 export function parseMusicXML(doc) {
   // shortcut: one tempo and one time signature for the whole piece, repeats played once, dynamics ignored
@@ -20,6 +23,7 @@ export function parseMusicXML(doc) {
   const spq = 60 / tempo; // seconds per quarter note
   const [bar, beatType] = ['time > beats', 'time > beat-type'].map(s => parseInt(doc.querySelector(s)?.textContent) || 4);
   const notes = [], tracks = [], trackIds = new Map(), cc = [], bars = []; // bars: start of each measure, in seconds
+  let odd = 0; // notes or rests whose length a score can't draw (a sign of a bad scan; the score view fails on them)
 
   doc.querySelectorAll('part').forEach((part, p) => {
     const partName = doc.querySelector(`score-part[id="${part.id}"] part-name`)?.textContent || `Part ${p + 1}`;
@@ -28,6 +32,7 @@ export function parseMusicXML(doc) {
     const tied = new Map(); // "track:midi" -> note still waiting for its tie stop
 
     for (const measure of part.querySelectorAll(':scope > measure')) {
+      const barStart = pos;
       let far = pos; // furthest point any voice reaches in this measure
       if (p === 0) bars.push(pos * spq);
       for (const el of measure.children) {
@@ -37,8 +42,9 @@ export function parseMusicXML(doc) {
           zeroDivisions = !(num('divisions') > 0);
           if (!zeroDivisions) divisions = num('divisions');
         }
-        else if (el.tagName === 'backup') pos -= dur;
-        else if (el.tagName === 'forward') { pos += dur; far = Math.max(far, pos); }
+        // with <divisions>0</divisions> a backup's length means nothing: voices restart at the bar start, and forwards are dropped
+        else if (el.tagName === 'backup') pos = zeroDivisions ? barStart : pos - dur;
+        else if (el.tagName === 'forward') { if (!zeroDivisions) { pos += dur; far = Math.max(far, pos); } }
         else if (el.tagName === 'direction') {
           const t = (pos + num(':scope > offset') / divisions) * spq;
           for (const ped of el.querySelectorAll('pedal')) {
@@ -52,6 +58,7 @@ export function parseMusicXML(doc) {
           const isChord = !!el.querySelector(':scope > chord');
           const start = isChord ? chordStart : pos;
           if (!isChord) { chordStart = pos; pos += dur; far = Math.max(far, pos); }
+          if (!zeroDivisions && !drawable(dur)) odd++;
           const step = el.querySelector('pitch > step')?.textContent;
           if (!step) continue; // rest or unpitched
 
@@ -83,7 +90,7 @@ export function parseMusicXML(doc) {
   notes.sort((a, b) => a.time - b.time || a.midi - b.midi);
   const pedal = pedalSpans(cc);
   applyPedal(notes, pedal);
-  return { notes, tracks, pedal, beat: i => i * 4 / beatType * spq, bar, spq, bars };
+  return { notes, tracks, pedal, beat: i => i * 4 / beatType * spq, bar, spq, bars, odd };
 }
 
 // .mxl is a zip holding the MusicXML; read its central directory and inflate with the browser's DecompressionStream.
@@ -113,11 +120,64 @@ export async function unzipMxl(buffer) {
   return read(files[container.querySelector('rootfile')?.getAttribute('full-path')]);
 }
 
-// Pages of one piece, each its own MusicXML, as one score: every later page's measures are appended to the same
-// part of the first page, then measures are renumbered 1, 2, 3… One page comes back unchanged.
-// shortcut: parts are matched by position; a later page with more parts than the first loses the extra ones
+// One page as one two-staff part. Audiveris often splits a page's staves into several parts, and pages of one piece
+// split differently, so before joining, each later part's bar goes into the first part's bar: after a <backup> to the
+// bar start, on staff 2 if it was a bass-clef part (its own staves kept if it had two), lengths in the first part's units.
+function foldParts(doc) {
+  const [first, ...others] = doc.querySelectorAll('part');
+  if (!others.length) return;
+  const kid = (el, tag) => [...el.children].find(c => c.tagName === tag);
+  const make = (tag, text) => { const e = doc.createElement(tag); if (text !== undefined) e.textContent = text; return e; };
+  const len = el => +(kid(el, 'duration')?.textContent ?? 0);
+  const advances = el => el.tagName === 'forward' || (el.tagName === 'note' && !kid(el, 'chord') && !kid(el, 'grace'));
+  const bars = p => [...p.querySelectorAll(':scope > measure')];
+  const divsOf = p => { let d = 1; return bars(p).map(m => { const v = m.querySelector('attributes > divisions'); if (v) d = +v.textContent; return d; }); };
+  const div0 = divsOf(first), firstBars = bars(first);
+  others.forEach((part, j) => {
+    const divs = divsOf(part), twoStaves = !!part.querySelector('staves'), voiceOff = 4 * (j + 1);
+    let staff = '1';
+    bars(part).forEach((m, i) => {
+      const into = firstBars[i];
+      if (!into) return;
+      let pos = 0, moved = 0; // where the first part's bar ends, and how far into the moved bar we are (first part's units)
+      for (const el of into.children) pos += el.tagName === 'backup' ? -len(el) : advances(el) ? len(el) : 0;
+      into.append(make('backup')); into.lastChild.append(make('duration', Math.max(0, pos)));
+      for (const el of [...m.children]) {
+        if (el.tagName === 'attributes') { // only the clef matters here: it says which staff this part's notes go on
+          const sign = el.querySelector('clef > sign')?.textContent;
+          if (sign && !twoStaves) staff = sign === 'F' ? '2' : '1';
+          continue;
+        }
+        if (!['note', 'backup', 'forward', 'direction'].includes(el.tagName)) continue;
+        const d = kid(el, 'duration');
+        if (d && divs[i] > 0) d.textContent = Math.round(+d.textContent * div0[i] / divs[i]);
+        else if (d && el.tagName === 'note') d.textContent = Math.round((typeLength(el) ?? 0) * div0[i]); // <divisions>0</divisions>
+        else if (d && el.tagName === 'backup') d.textContent = moved; // …where a backup goes back to the bar start
+        else if (d) continue; // …and a forward has no usable length
+        moved += el.tagName === 'backup' ? -len(el) : advances(el) ? len(el) : 0;
+        if (el.tagName === 'note') {
+          const v = kid(el, 'voice'); if (v) v.textContent = +v.textContent + voiceOff;
+          if (!twoStaves) (kid(el, 'staff') ?? el.appendChild(make('staff'))).textContent = staff;
+        }
+        into.append(el);
+      }
+    });
+    doc.querySelector(`score-part[id="${part.id}"]`)?.remove();
+    part.remove();
+  });
+  // the first part now holds a treble and a bass staff
+  const at = firstBars[0]?.querySelector('attributes');
+  if (at && !at.querySelector('staves')) {
+    at.insertBefore(make('staves', '2'), at.querySelector('clef'));
+    if (!at.querySelector('clef[number="2"]')) { const c = make('clef'); c.setAttribute('number', '2'); c.append(make('sign', 'F'), make('line', '4')); at.append(c); }
+  }
+}
+
+// Pages of one piece, each its own MusicXML, as one score: every later page's measures are appended to the first
+// page's part, then measures are renumbered 1, 2, 3… One page comes back unchanged.
 export function joinScores([doc, ...rest]) {
   if (!rest.length) return doc;
+  [doc, ...rest].forEach(foldParts);
   const parts = [...doc.querySelectorAll('part')];
   for (const d of rest) d.querySelectorAll('part').forEach((p, i) => parts[i]?.append(...[...p.querySelectorAll(':scope > measure')].map(m => doc.importNode(m, true))));
   for (const p of parts) p.querySelectorAll(':scope > measure').forEach((m, i) => m.setAttribute('number', i + 1));

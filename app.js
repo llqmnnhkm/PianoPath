@@ -4,6 +4,7 @@ import { pedalSpans, applyPedal } from './pedal.js';
 import { newRun, strike, settle } from './score.js';
 import { autoFinger, whitePos } from './fingering.js';
 import { cursorStops, stopAt } from './cursor.js';
+import { pageOf, byPage, groupPieces, notesFor } from './book.js';
 import { startCloud, signedIn, signIn, signOut, cloudPut, cloudDelete, cloudAll, syncPlan } from './cloud.js';
 
 const $ = id => document.getElementById(id);
@@ -99,7 +100,9 @@ function draw() {
   ctx.font = '600 11px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = sheet ? 'middle' : 'bottom';
   drawPedal(sheet);
   const hands = new Map(); // track -> the chord that hand plays now or next
-  for (const n of song?.notes || []) {
+  const notes = song?.notes || [];
+  for (let i = stopAt(notes, clock - (song?.longest ?? 0)); i < notes.length; i++) { // from the first note that may still show
+    const n = notes[i];
     if (n.time > clock + LOOKAHEAD) break;
     if (n.time + n.duration < clock) continue;
     const mine = enabled.has(n.track), color = COLORS[n.track % COLORS.length];
@@ -382,11 +385,14 @@ async function songStore(mode, fn, store = 'songs') { // run one request on a st
   return new Promise((ok, fail) => { req.onsuccess = () => ok(req.result); req.onerror = () => fail(req.error); });
 }
 // Save on this device and, when signed in, to the account. An entry is marked synced only once the account has it,
-// so a failed upload is retried at the next sign-in instead of being taken for deleted elsewhere.
+// so a failed upload is retried at the next sign-in instead of being taken for deleted elsewhere. The mark goes on
+// what's saved by then, so an edit or a delete made while the upload ran isn't undone.
 async function keep(kind, e) {
   await songStore('readwrite', s => s.put(e), kind);
-  if (signedIn()) cloudPut(kind, e).then(() => songStore('readwrite', s => s.put({ ...e, synced: true }), kind),
-    err => alert(`${e.name} is saved on this device, but not to your account: ${err.message}`));
+  if (signedIn()) cloudPut(kind, e).then(async () => {
+    const now = await songStore('readonly', s => s.get(e.name), kind);
+    if (now) await songStore('readwrite', s => s.put({ ...now, synced: true }), kind);
+  }, err => alert(`${e.name} is saved on this device, but not to your account: ${err.message}`));
 }
 async function drop(kind, name) {
   await songStore('readwrite', s => s.delete(name), kind);
@@ -452,24 +458,17 @@ const bookIdOf = name => name.includes('/') ? name.slice(0, name.indexOf('/')) :
 const fileOf = name => name.slice(name.indexOf('/') + 1);
 const bookName = id => id || localStorage.getItem('bookTitle') || 'My book'; // the first book is named in the Title box
 let currentBook = localStorage.getItem('book') ?? ''; // the book shown in the Book window
-const pageOf = name => { const m = /page\s*0*(\d+)(?:\.mvt(\d+))?/i.exec(fileOf(name)); return m ? [+m[1], +(m[2] || 1)] : [Infinity, 0]; };
 const pieceLabel = name => { const [p, k] = pageOf(name); return p === Infinity ? fileOf(name).replace(SONG_FILE, '') : `Page ${p}${k > 1 ? ` · piece ${k}` : ''}`; };
 async function bookEntries(book = currentBook) { // every page of a book, in page order
-  const all = (await songStore('readonly', s => s.getAll(), 'book').catch(() => [])).filter(e => bookIdOf(e.name) === book);
-  return all.sort((a, b) => { const [p, k] = pageOf(a.name), [q, l] = pageOf(b.name); return p - q || k - l || a.name.localeCompare(b.name); });
+  return (await songStore('readonly', s => s.getAll(), 'book').catch(() => [])).filter(e => bookIdOf(e.name) === book).sort(byPage);
 }
 // A page titled "… (continued)" is the rest of the piece before it: they're listed, played and scored as one piece,
 // whose best score, notes and title are kept on its first page.
 const partsOf = new WeakMap(); // a piece's first page -> all its pages
 async function bookPieces(book = currentBook) {
-  const pieces = [];
-  for (const e of await bookEntries(book)) {
-    // joined only to the page right before it: if that page is missing, so is the start of this piece
-    const prev = pieces.at(-1) && partsOf.get(pieces.at(-1)).at(-1);
-    if (/\(continued\)\s*$/i.test(e.title ?? '') && prev && pageOf(e.name)[0] - pageOf(prev.name)[0] <= 1) partsOf.get(pieces.at(-1)).push(e);
-    else { pieces.push(e); partsOf.set(e, [e]); }
-  }
-  return pieces;
+  const pieces = groupPieces(await bookEntries(book));
+  for (const ps of pieces) partsOf.set(ps[0], ps);
+  return pieces.map(ps => ps[0]);
 }
 const labelOf = e => { const ps = partsOf.get(e) ?? [e]; return ps.length > 1 ? `Pages ${pageOf(e.name)[0]}–${pageOf(ps.at(-1).name)[0]}` : pieceLabel(e.name); };
 let bookLabel = ''; // "Page 12" or "Pages 104–105", for the piece that is open
@@ -487,9 +486,10 @@ async function stepPiece(dir) {
   const pieces = await bookPieces(bookIdOf(bookPiece)), next = pieces[pieces.findIndex(p => p.name === bookPiece) + dir];
   if (next) openBookPiece(next);
 }
-// Flag pieces that look badly recognised (few notes per bar) or can't be read, to compare with the printed page.
+// Flag pieces that look badly recognised (few notes per bar, or note lengths a score can't draw, which also stops
+// the score view) or can't be read, to compare with the printed page.
 async function needsCheck(name, buffer) {
-  try { const s = await parseSong(name, buffer); return !!s.bars?.length && s.notes.length / s.bars.length < 1.5; } catch { return true; }
+  try { const s = await parseSong(name, buffer); return s.odd > 0 || !!s.bars?.length && s.notes.length / s.bars.length < 1.5; } catch { return true; }
 }
 async function showBook() {
   const ids = [...new Set(['', ...(await songStore('readonly', s => s.getAllKeys(), 'book').catch(() => [])).map(bookIdOf), currentBook])];
@@ -553,7 +553,7 @@ $('bookFiles').onchange = async e => {
     let notes;
     try { notes = JSON.parse(await f.text()); } catch (err) { alert(`Could not read ${f.name}: ${err.message}`); continue; }
     for (const p of await bookEntries()) {
-      const [page, k] = pageOf(p.name), n = notes[`${page}.${k}`] ?? notes[page];
+      const n = notesFor(notes, p.name);
       if (!n || (p.title || !n.title) && (p.tips || !n.tips)) continue; // nothing to fill in
       p.title ||= n.title; p.tips ||= n.tips;
       await keep('book', p).catch(() => {});
@@ -589,6 +589,7 @@ function setSong(name, s, piece) {
   showNotes(piece);
   $('prevPiece').hidden = $('nextPiece').hidden = true;
   end = s.notes.reduce((e, n) => Math.max(e, n.time + n.duration), 0);
+  s.longest = s.notes.reduce((l, n) => Math.max(l, n.duration), 0); // so drawing can skip notes long finished
   // metronome clicks: one bar of count-in before 0, then every beat; the lead-in is long enough for that bar
   const bar = s.bar || 4, beat = s.beat?.(1) > s.beat?.(0) ? s.beat : i => i * 0.5, d = beat(1) - beat(0);
   leadIn = Math.max(LEAD_IN, bar * d);
@@ -843,7 +844,7 @@ addEventListener('resize', layout);
 // ---------- updates ----------
 // Compare the files this page runs with the server's copy. Fetching with cache:'reload' also refreshes the
 // browser cache, so the Update button's reload is guaranteed to get the new version.
-const FILES = ['index.html', 'app.js', 'musicxml.js', 'pedal.js', 'score.js', 'fingering.js', 'cursor.js', 'cloud.js', 'firebase-config.js', 'style.css'];
+const FILES = ['index.html', 'app.js', 'musicxml.js', 'pedal.js', 'score.js', 'fingering.js', 'cursor.js', 'book.js', 'cloud.js', 'firebase-config.js', 'style.css'];
 const snapshot = cache => Promise.all(FILES.map(f => fetch(f, { cache }).then(r => r.text()))).then(t => t.join('\0'));
 const running = snapshot('force-cache');
 async function checkForUpdate() {
