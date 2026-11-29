@@ -132,10 +132,16 @@ function foldParts(doc) {
   const advances = el => el.tagName === 'forward' || (el.tagName === 'note' && !kid(el, 'chord') && !kid(el, 'grace'));
   const bars = p => [...p.querySelectorAll(':scope > measure')];
   const divsOf = p => { let d = 1; return bars(p).map(m => { const v = m.querySelector('attributes > divisions'); if (v) d = +v.textContent; return d; }); };
-  const div0 = divsOf(first), firstBars = bars(first);
+  const div0 = divsOf(first), firstBars = bars(first), firstTwo = !!first.querySelector('staves');
+  // a single-staff part goes on the staff its clef says (bass = 2, the left hand) – the first part too, so a page
+  // that starts with a left-hand-only line doesn't put the left hand on the right hand's track
+  const staffByClef = p => { let staff = '1'; for (const m of bars(p)) for (const el of m.children) {
+    if (el.tagName === 'attributes') { const s = el.querySelector('clef > sign')?.textContent; if (s) staff = s === 'F' ? '2' : '1'; }
+    else if (el.tagName === 'note') (kid(el, 'staff') ?? el.appendChild(make('staff'))).textContent = staff;
+  } };
+  for (const p of [first, ...others]) if (!p.querySelector('staves')) staffByClef(p); // two-staff parts keep their staves
   others.forEach((part, j) => {
-    const divs = divsOf(part), twoStaves = !!part.querySelector('staves'), voiceOff = 4 * (j + 1);
-    let staff = '1';
+    const divs = divsOf(part), voiceOff = 4 * (j + 1);
     bars(part).forEach((m, i) => {
       const into = firstBars[i] ?? (firstBars[i] = first.appendChild(make('measure'))); // parts can differ in bar count
       div0[i] ??= div0.at(-1) ?? 1; // a bar added that way keeps the first part's last divisions
@@ -143,33 +149,28 @@ function foldParts(doc) {
       for (const el of into.children) pos += el.tagName === 'backup' ? -len(el) : advances(el) ? len(el) : 0;
       into.append(make('backup')); into.lastChild.append(make('duration', Math.max(0, pos)));
       for (const el of [...m.children]) {
-        if (el.tagName === 'attributes') { // only the clef matters here: it says which staff this part's notes go on
-          const sign = el.querySelector('clef > sign')?.textContent;
-          if (sign && !twoStaves) staff = sign === 'F' ? '2' : '1';
-          continue;
-        }
-        if (!['note', 'backup', 'forward', 'direction'].includes(el.tagName)) continue;
+        if (!['note', 'backup', 'forward', 'direction'].includes(el.tagName)) continue; // its clefs already set each note's staff
         const d = kid(el, 'duration');
         if (d && divs[i] > 0) d.textContent = Math.round(+d.textContent * div0[i] / divs[i]);
         else if (d && el.tagName === 'note') d.textContent = Math.round((typeLength(el) ?? 0) * div0[i]); // <divisions>0</divisions>
         else if (d && el.tagName === 'backup') d.textContent = moved; // …where a backup goes back to the bar start
         else if (d) continue; // …and a forward has no usable length
         moved += el.tagName === 'backup' ? -len(el) : advances(el) ? len(el) : 0;
-        if (el.tagName === 'note') {
-          const v = kid(el, 'voice'); if (v) v.textContent = +v.textContent + voiceOff;
-          if (!twoStaves) (kid(el, 'staff') ?? el.appendChild(make('staff'))).textContent = staff;
-        }
+        const v = el.tagName === 'note' && kid(el, 'voice'); if (v) v.textContent = +v.textContent + voiceOff;
         into.append(el);
       }
     });
     doc.querySelector(`score-part[id="${part.id}"]`)?.remove();
     part.remove();
   });
-  // the first part now holds a treble and a bass staff
+  // the first part now holds a treble staff (1) and a bass staff (2); its own clef belongs to the staff its notes went on
   const at = firstBars[0]?.querySelector('attributes');
-  if (at && !at.querySelector('staves')) {
+  if (at && !firstTwo) {
     at.insertBefore(make('staves', '2'), at.querySelector('clef'));
-    if (!at.querySelector('clef[number="2"]')) { const c = make('clef'); c.setAttribute('number', '2'); c.append(make('sign', 'F'), make('line', '4')); at.append(c); }
+    at.querySelector('clef:not([number])')?.setAttribute('number', at.querySelector('clef > sign')?.textContent === 'F' ? '2' : '1');
+    for (const [n, sign, line] of [['1', 'G', '2'], ['2', 'F', '4']]) if (!at.querySelector(`clef[number="${n}"]`)) {
+      const c = make('clef'); c.setAttribute('number', n); c.append(make('sign', sign), make('line', line)); at.append(c);
+    }
   }
 }
 

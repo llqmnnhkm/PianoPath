@@ -130,6 +130,19 @@
     const want = '60@0/4:0 43@4/4:1 45@4/4:1 53@4/4:1 62@4/4:0 47@8/4:1 Piano – right hand | Piano – left hand';
     results.push(jt === want ? 'PASS join split pages' : `FAIL join split pages: got ${jt}`);
 
+    // a page whose first part is a lone bass staff (a left-hand-only line) and whose second part is the treble:
+    // C3 goes to the left hand and E4 to the right hand, and the clefs come out as staff 1 treble, staff 2 bass
+    const bassFirst = new DOMParser().parseFromString(`<score-partwise><part-list><score-part id="P1"><part-name>Piano</part-name></score-part>
+      <score-part id="P2"><part-name>Piano</part-name></score-part></part-list>
+      <part id="P1"><measure number="1"><attributes><divisions>1</divisions><clef><sign>F</sign><line>4</line></clef></attributes>
+        <note><pitch><step>C</step><octave>3</octave></pitch><duration>4</duration></note></measure></part>
+      <part id="P2"><measure number="1"><attributes><divisions>1</divisions><clef><sign>G</sign><line>2</line></clef></attributes>
+        <note><pitch><step>E</step><octave>4</octave></pitch><duration>4</duration></note></measure></part></score-partwise>`, 'application/xml');
+    const ld = joinScores([pg(1), bassFirst]), lp = parseMusicXML(ld);
+    const lt = lp.notes.map(n => `${n.midi}@${n.time}:${n.track}`).join(' ') + ' ' + lp.tracks.map(t => t.name).join(' | ') + ' '
+      + [...ld.querySelectorAll('clef')].map(c => c.getAttribute('number') + c.querySelector('sign').textContent).sort().join();
+    results.push(lt === '60@0:0 48@4:1 64@4:0 Piano – right hand | Piano – left hand 1G,2F' ? 'PASS join bass-first page' : `FAIL join bass-first page: got ${lt}`);
+
     // book: page order, a "(continued)" page joins only the page right before it, notes for a page's 2nd piece
     const pages = [{ name: 'page 012.mxl' }, { name: 'page 011.mxl', title: 'x (continued)' }, { name: 'page 009.mvt2.mxl' },
       { name: 'page 009.mxl' }, { name: 'page 008.mxl' }, { name: 'page 012.mvt2.mxl', title: 'y (continued)' }];

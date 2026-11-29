@@ -4,7 +4,7 @@ import { pedalSpans, applyPedal } from './pedal.js';
 import { newRun, strike, settle } from './score.js';
 import { autoFinger, whitePos } from './fingering.js';
 import { cursorStops, stopAt } from './cursor.js';
-import { pageOf, byPage, groupPieces, notesFor } from './book.js';
+import { bookIdOf, fileOf, pageOf, byPage, groupPieces, notesFor } from './book.js';
 import { startCloud, signedIn, signIn, signOut, cloudPut, cloudDelete, cloudAll, syncPlan } from './cloud.js';
 
 const $ = id => document.getElementById(id);
@@ -453,9 +453,7 @@ async function showLibrary() {
 // Files named like Audiveris exports them: "page 034.mxl", or "page 034.mvt2.mxl" for a page's second piece.
 const PASS = 90; // % right in Play along, at full speed, whole piece, every track on
 let bookPiece = null; // name of the book piece that is open, if any
-// Several books: a page of any book but the first is stored as "<book name>/<file name>".
-const bookIdOf = name => name.includes('/') ? name.slice(0, name.indexOf('/')) : '';
-const fileOf = name => name.slice(name.indexOf('/') + 1);
+// Several books: a page of any book but the first is stored as "<book name>/<file name>" (bookIdOf / fileOf in book.js).
 const bookName = id => id || localStorage.getItem('bookTitle') || 'My book'; // the first book is named in the Title box
 let currentBook = localStorage.getItem('book') ?? ''; // the book shown in the Book window
 const pieceLabel = name => { const [p, k] = pageOf(name); return p === Infinity ? fileOf(name).replace(SONG_FILE, '') : `Page ${p}${k > 1 ? ` · piece ${k}` : ''}`; };

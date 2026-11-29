@@ -2,9 +2,12 @@
 // Names look like Audiveris exports: "page 034.mxl", or "page 034.mvt2.mxl" for the page's second piece;
 // a page of any book but the first is stored as "<book name>/<file name>".
 
+export const bookIdOf = name => name.includes('/') ? name.slice(0, name.indexOf('/')) : ''; // '' = the first book
+export const fileOf = name => name.slice(name.indexOf('/') + 1);
+
 // [page, piece] from a name; names without a page number sort after all pages
 export const pageOf = name => {
-  const m = /page\s*0*(\d+)(?:\.mvt(\d+))?/i.exec(name.slice(name.indexOf('/') + 1));
+  const m = /page\s*0*(\d+)(?:\.mvt(\d+))?/i.exec(fileOf(name));
   return m ? [+m[1], +(m[2] || 1)] : [Infinity, 0];
 };
 export const byPage = (a, b) => { const [p, k] = pageOf(a.name), [q, l] = pageOf(b.name); return p - q || k - l || a.name.localeCompare(b.name); };
