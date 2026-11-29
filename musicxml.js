@@ -12,9 +12,10 @@ function typeLength(el) {
   const ratio = tm ? (parseFloat(tm.querySelector('normal-notes')?.textContent) || 1) / (parseFloat(tm.querySelector('actual-notes')?.textContent) || 1) : 1;
   return base * (2 - 0.5 ** dots) * ratio;
 }
-// Lengths (in quarters) a score can draw: plain, dotted or double-dotted note values, and their triplets.
-const DRAWABLE = Object.values(TYPE).flatMap(b => [b, b * 1.5, b * 1.75]).flatMap(q => [q, q * 2 / 3]);
-const drawable = q => DRAWABLE.some(d => Math.abs(d - q) < 1e-6);
+// Lengths (in quarters) a score can draw: plain, dotted or double-dotted note values, and (for notes) their triplets.
+// A gap (<forward>) is drawn as a hidden rest, which can't be a triplet.
+const PLAIN = Object.values(TYPE).flatMap(b => [b, b * 1.5, b * 1.75]), DRAWABLE = PLAIN.flatMap(q => [q, q * 2 / 3]);
+const near = list => q => list.some(d => Math.abs(d - q) < 1e-6), drawable = near(DRAWABLE), plain = near(PLAIN);
 
 export function parseMusicXML(doc) {
   // shortcut: one tempo and one time signature for the whole piece, repeats played once, dynamics ignored
@@ -23,7 +24,7 @@ export function parseMusicXML(doc) {
   const spq = 60 / tempo; // seconds per quarter note
   const [bar, beatType] = ['time > beats', 'time > beat-type'].map(s => parseInt(doc.querySelector(s)?.textContent) || 4);
   const notes = [], tracks = [], trackIds = new Map(), cc = [], bars = []; // bars: start of each measure, in seconds
-  let odd = 0; // notes or rests whose length a score can't draw (a sign of a bad scan; the score view fails on them)
+  let odd = 0; // notes, rests or gaps whose length a score can't draw (a sign of a bad scan; the score view trips on them)
 
   doc.querySelectorAll('part').forEach((part, p) => {
     const partName = doc.querySelector(`score-part[id="${part.id}"] part-name`)?.textContent || `Part ${p + 1}`;
@@ -44,7 +45,7 @@ export function parseMusicXML(doc) {
         }
         // with <divisions>0</divisions> a backup's length means nothing: voices restart at the bar start, and forwards are dropped
         else if (el.tagName === 'backup') pos = zeroDivisions ? barStart : pos - dur;
-        else if (el.tagName === 'forward') { if (!zeroDivisions) { pos += dur; far = Math.max(far, pos); } }
+        else if (el.tagName === 'forward') { if (!zeroDivisions) { pos += dur; far = Math.max(far, pos); if (!plain(dur)) odd++; } }
         else if (el.tagName === 'direction') {
           const t = (pos + num(':scope > offset') / divisions) * spq;
           for (const ped of el.querySelectorAll('pedal')) {

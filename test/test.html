@@ -95,11 +95,14 @@
     const z = zd.notes.map(n => `${n.time}/${n.duration}`).join(' ');
     results.push(z === '0/0.5 0/1 1/1 2/0.75' ? 'PASS zero divisions' : `FAIL zero divisions: got ${z}`);
 
-    // a bar-long rest of 4½ quarters can't be drawn as a score: counted, so the book can flag the page
+    // a bar-long rest of 4½ quarters can't be drawn as a score, nor a gap (<forward>) of ⅔ of a quarter
+    // (a hidden rest can't be a triplet): both counted, so the book can flag the page
     const od = parse(`<score-partwise><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
-      <part id="P1"><measure number="1"><attributes><divisions>2</divisions></attributes>
-        <note><rest measure="yes"/><duration>9</duration></note></measure></part></score-partwise>`);
-    results.push(od.odd === 1 && zd.odd === 0 ? 'PASS odd lengths' : `FAIL odd lengths: got ${od.odd}, ${zd.odd}`);
+      <part id="P1"><measure number="1"><attributes><divisions>6</divisions></attributes>
+        <note><rest measure="yes"/><duration>27</duration></note><backup><duration>27</duration></backup>
+        <forward><duration>4</duration></forward><note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification></note>
+      </measure></part></score-partwise>`);
+    results.push(od.odd === 2 && zd.odd === 0 ? 'PASS odd lengths' : `FAIL odd lengths: got ${od.odd}, ${zd.odd}`);
 
     // two pages of one piece: page 2's bar follows page 1's (its own divisions), measures renumbered
     const pg = n => new DOMParser().parseFromString(`<score-partwise><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>

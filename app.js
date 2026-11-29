@@ -708,16 +708,29 @@ async function showScoreView() {
       onRender: () => placeCursor(), // a re-render (window resized) puts the cursors back at the start
     });
     $('osmd').hidden = false;
-    await osmd.load(forSong.xml);
-    if (scoreFor !== forSong) return; // another song was opened while this one loaded
-    osmd.render();
+    let caveat = '';
+    try {
+      await osmd.load(forSong.xml);
+      if (scoreFor !== forSong) return; // another song was opened while this one loaded
+      osmd.render();
+    } catch (e) {
+      // a scan's gaps (<forward>) of lengths no rest can show stop the engraver: draw it again without them.
+      // Only the picture changes; playback and scoring read the file as it is.
+      const d = new DOMParser().parseFromString(forSong.xml, 'application/xml');
+      if (!d.querySelector('forward')) throw e;
+      d.querySelectorAll('forward').forEach(f => f.remove());
+      await osmd.load(new XMLSerializer().serializeToString(d));
+      if (scoreFor !== forSong) return;
+      osmd.render();
+      caveat = 'Some gaps from the scan were left out of this picture, so a few notes may sit early in their bar. Check them against your book.';
+    }
     // walk the score once with the cursor itself (it skips hidden notes) to learn when each stop is played
     osmd.FollowCursor = false; // no scrolling while walking
     const c0 = osmd.cursor, ts = [];
     for (c0.reset(); !c0.Iterator.EndReached && ts.length < 100000; c0.next()) ts.push(c0.Iterator.currentTimeStamp.RealValue);
     stops = cursorStops(ts, forSong.spq);
     osmd.cursors.forEach(c => c.show());
-    scoreMsg('');
+    scoreMsg(caveat);
     placeCursor();
   } catch (e) {
     if (scoreFor === forSong) { scoreFor = null; $('osmd').hidden = true; scoreMsg(`Could not show the score: ${e.message}`); }
