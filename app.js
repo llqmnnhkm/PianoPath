@@ -187,7 +187,8 @@ function frame(now) {
     if (hearing) for (; takeIdx < lastTake.length && lastTake[takeIdx].time <= clock; takeIdx++) play(lastTake[takeIdx].midi, lastTake[takeIdx].duration / speed);
     for (; clickIdx < song.clicks.length && song.clicks[clickIdx].time <= clock; clickIdx++) {
       const c = song.clicks[clickIdx];
-      if (c.time < 0 || $('metro').checked) click(c.accent); // the count-in always clicks
+      // the count-in clicks even without the metronome, but not while Loop song repeats the song
+      if ($('metro').checked || (c.time < 0 && !repeatSong())) click(c.accent);
       $('beat').className = c.accent ? 'on accent' : 'on'; beatOff = now + 120; // the beat light flashes with or without sound
     }
     if (mode !== 'listen' && !hearing) settle(run, clock - WIN * speed);

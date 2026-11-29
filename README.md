@@ -60,7 +60,7 @@ Notes:
 - **Keyboard shortcuts:** **P** play or pause, **S** restart, **O** loop (same as tapping the button), **A** Loop song (the whole song over and over; blue when on), **L** left hand only, **R** right hand only, **B** both hands, **←** / **→** jump 5 seconds, **[** loop start, **]** loop end, **J** / **K** previous / next book piece, **Space** play or pause.
 - **Score:** while you play, the bar under the buttons counts the right notes, the missed ones and the wrong keys. In **Play along** a key counts as right up to 0.2 seconds early or late, and the score also shows how early or late you are on average. When the song ends, or at the end of each loop, the result stays next to it as **Last run**. Jumping in the song starts a new run.
 - **Sound from:** choose your piano to hear the app's parts on the piano itself instead of the browser. The app picks your piano automatically when it connects. Notes are played as loud or soft as the MIDI file says.
-- **Metronome:** tick it to hear a click on every beat, with the first beat of each bar higher. Every song starts with a one-bar count-in.
+- **Metronome:** tick it to hear a click on every beat, with the first beat of each bar higher. Every song starts with a one-bar count-in, which is silent while **Loop song** is on (unless the metronome is ticked).
 - **Pedal:** when the song uses the sustain pedal, a grey **Ped** strip shows when to hold it down. It's at the left edge in Falling notes and under the staves in Sheet music.
 - **Fingers:** each hand is drawn on the keyboard as five fingers, numbered 1 (thumb) to 5 (little finger), resting on the keys they cover. The finger to press now is solid and the next one is half-solid. The number also shows in a white circle on each falling bar, or next to the note in sheet music.
   - If a MusicXML score has fingering, the app uses it. Where only some notes have numbers (common after scanning), the app fills in the rest, keeping your hand where the score's numbers put it.
@@ -106,7 +106,7 @@ python -m http.server 8000
 
 Then open http://localhost:8000. Web MIDI works on `localhost` and HTTPS only.
 
-The parser test is at http://localhost:8000/test/test.html and should show seventeen `PASS` lines.
+The parser test is at http://localhost:8000/test/test.html and should show seventeen `PASS` lines. Or run `python test/run.py`, which opens that page in headless Edge or Chrome and prints the result (exit code 1 if a test fails). In Claude Code, `.claude/settings.json` runs it after every edit to a `.js` file or the test page.
 
 ## Known limits
 
