@@ -44,7 +44,7 @@ Notes:
 
 - **You play:** tick the tracks you want to play, for example only the right hand. With **App plays other parts** on, the app plays the unticked parts for you.
 - **View → Sheet music:** notes scroll along a grand staff (treble and bass) to the red play line, to practise reading music. Each note has a bar showing how long to hold it, and black keys show as ♯. **View → Falling notes** drops bars onto the keys instead. Both views work with every mode.
-- **View → Score with cursor:** shows the real engraved score, like printed sheet music, with a blue column on the notes being played and the current bar lightly shaded. The page scrolls along by itself. It needs a MusicXML file (MIDI files have no score) and an internet connection the first time, to load the score library. Finger numbers show above the right hand's notes and below the left hand's: the same numbers as on the falling bars. If a scanned page has gaps the score can't draw, it's drawn without them and a note above the score says so; playing and scoring still follow the file as it is.
+- **View → Score with cursor:** shows the real engraved score, like printed sheet music, with a blue column on the notes being played and the current bar lightly shaded. The page scrolls along by itself. It needs a MusicXML file (MIDI files have no score) and an internet connection the first time, to load the score library. If a scanned page has gaps the score can't draw, it's drawn without them and a note above the score says so; playing and scoring still follow the file as it is.
 - **Updates:** when a new version is published, an **Update available** button appears. Tap it to refresh. There's no need to close the app.
 - **Wait for me:** the notes stop at the red line until you press every key of that chord.
 - **Play along:** the song keeps going.
@@ -63,11 +63,7 @@ Notes:
 - **Sound from:** choose your piano to hear the app's parts on the piano itself instead of the browser. The app picks your piano automatically when it connects. Notes are played as loud or soft as the MIDI file says.
 - **Metronome:** tick it to hear a click on every beat, with the first beat of each bar higher. Every song starts with a one-bar count-in, which is silent while **Loop song** is on (unless the metronome is ticked).
 - **Pedal:** when the song uses the sustain pedal, a grey **Ped** strip shows when to hold it down. It's at the left edge in Falling notes and under the staves in Sheet music.
-- **Fingers:** finger numbers, 1 (thumb) to 5 (little finger), show in a white circle on each falling bar, or next to the note in sheet music.
-  - If a MusicXML score has fingering, the app uses it. Where only some notes have numbers, the app fills in the rest, keeping your hand where the score's numbers put it.
-  - Finger numbers in a file made by Audiveris are ignored, because scans often misread them (a printed 1 read as 4, or as 0). The app suggests its own instead.
-  - Otherwise, including for every MIDI file, the app suggests fingering. It keeps your hand over five white keys and moves it only when the next notes don't fit. It never passes the thumb under or a finger over, so a teacher's fingering may be better for fast scales.
-  - Which hand plays a track comes from its name ("left hand") or, for MIDI, from how low its notes are.
+- **Hands:** Which hand plays a track comes from its name ("left hand") or, for MIDI, from how low its notes are. The right hand's notes are green and the left hand's are blue. Finger numbers aren't shown.
 - **Key names:** every white key shows its letter (C, D, E, F, G, A, B) at the bottom. Each C also shows its octave, so **C4** is middle C.
 - **Keyboard colours:** the right hand's notes are green and the left hand's are blue; a key in that colour means press it now. Dark green means correct and held. Amber means a key that isn't in the song right now.
 - Press **Space** to play or pause. Drag the bar to jump around the song.
@@ -109,7 +105,7 @@ python -m http.server 8000
 
 Then open http://localhost:8000. Web MIDI works on `localhost` and HTTPS only.
 
-The parser test is at http://localhost:8000/test/test.html and should show seventeen `PASS` lines. Or run `python test/run.py`, which opens that page in headless Edge or Chrome and prints the result (exit code 1 if a test fails). In Claude Code, `.claude/settings.json` runs it after every edit to a `.js` file or the test page.
+The parser test is at http://localhost:8000/test/test.html and should show fifteen `PASS` lines. Or run `python test/run.py`, which opens that page in headless Edge or Chrome and prints the result (exit code 1 if a test fails). In Claude Code, `.claude/settings.json` runs it after every edit to a `.js` file or the test page.
 
 ## Known limits
 

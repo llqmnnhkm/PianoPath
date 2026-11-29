@@ -1,8 +1,7 @@
 import { Midi } from 'https://esm.sh/@tonejs/midi@2.0.28';
-import { parseMusicXML, unzipMxl, joinScores, addFinger } from './musicxml.js';
+import { parseMusicXML, unzipMxl, joinScores } from './musicxml.js';
 import { pedalSpans, applyPedal } from './pedal.js';
 import { newRun, strike, settle } from './score.js';
-import { autoFinger } from './fingering.js';
 import { cursorStops, stopAt } from './cursor.js';
 import { bookIdOf, fileOf, pageOf, byPage, groupPieces, notesFor } from './book.js';
 import { startCloud, signedIn, signIn, signOut, cloudPut, cloudDelete, cloudAll, syncPlan } from './cloud.js';
@@ -43,14 +42,13 @@ function layout() {
 const fy = t => kbTop - (t - clock) * kbTop / LOOKAHEAD;            // falling view: song time -> y
 const sx = t => PLAY_X + (t - clock) * (W - PLAY_X) / LOOKAHEAD;     // sheet view: song time -> x
 
-// Falling view: bars drop onto their key. The label is the finger number (in a white circle) when the score has one.
+// Falling view: bars drop onto their key, labelled with the note's letter.
 function drawBar(n, color, mine) {
   const k = keys[n.midi], y = fy(n.time), h = Math.max(n.duration * kbTop / LOOKAHEAD, 4), cx = k.x + k.w / 2;
   ctx.fillStyle = color;
   ctx.beginPath(); ctx.roundRect(k.x + 1, y - h, k.w - 2, h, 4); ctx.fill();
   if (!mine || k.w <= 12 || h <= 16) return;
-  if (n.finger) { ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(cx, y - 9, Math.min(k.w / 2 - 1, 8), 0, 7); ctx.fill(); }
-  ctx.fillStyle = '#0f1115'; ctx.fillText(n.finger || NAMES[n.midi % 12], cx, y - 3);
+  ctx.fillStyle = '#0f1115'; ctx.fillText(NAMES[n.midi % 12], cx, y - 3);
 }
 
 // Sustain pedal: a grey strip at the left edge (falling view) or a line under the staves (sheet view).
@@ -87,7 +85,6 @@ function drawSheetNote(n, color, mine) {
   ctx.fillRect(x, y - g * 0.12, Math.max(0, n.duration * (W - PLAY_X) / LOOKAHEAD - g * 1.5), g * 0.24); // how long to hold; gap keeps repeated notes apart
   ctx.beginPath(); ctx.ellipse(x, y, g * 0.62, g * 0.45, -0.35, 0, 7); ctx.fill();
   if (isBlack(n.midi)) { ctx.font = `${g * 1.3}px serif`; ctx.fillText('♯', x - g * 1.3, y); }
-  if (mine && n.finger) { ctx.font = `600 ${g * 1.1}px system-ui`; ctx.fillText(n.finger, x, y + (d >= 28 ? -1.4 : 1.4) * g); } // above treble notes, below bass
 }
 
 function draw() {
@@ -331,7 +328,7 @@ async function parseSong(name, buffer, more = []) { // more: further pages of th
         return doc;
       }));
       const doc = joinScores(pages), s = parseMusicXML(doc);
-      s.doc = doc; // for the score view, once the finger numbers are in
+      s.xml = new XMLSerializer().serializeToString(doc); // kept for the score view
       return s;
     }
     throw new Error('use a .mid, .midi, .musicxml, .xml or .mxl file');
@@ -576,17 +573,12 @@ function setSong(name, s, piece) {
   s.clicks = [];
   for (let i = -bar, t; (t = i < 0 ? i * d : beat(i)) <= end; i++) s.clicks.push({ time: t, accent: i % bar === 0 });
   s.pedal ??= [];
-  // which hand plays each track, and suggested fingering for tracks the score gives none
+  // which hand plays each track (right hand green, left hand blue)
   // shortcut: a MIDI track holding both hands gets one hand (by its average pitch); split such tracks if they're common
   s.tracks.forEach((t, i) => {
     const ns = s.notes.filter(n => n.track === i);
     t.left = /left/i.test(t.name) || (!/right/i.test(t.name) && ns.reduce((a, n) => a + n.midi, 0) / ns.length < 60);
-    autoFinger(ns, t.left); // fills in only the notes without a finger number
   });
-  if (s.doc) { // the score view shows the same finger numbers as the falling bars
-    for (const n of s.notes) addFinger(s.elOf.get(n), n.finger);
-    s.xml = new XMLSerializer().serializeToString(s.doc);
-  }
   s.bars ??= s.clicks.filter(c => c.accent && c.time >= 0).map(c => c.time); // MIDI: bars from the time signature
   if (!s.bars.length) s.bars = [0];
   s.bpm ??= s.spq ? 60 / s.spq : 120;
@@ -687,8 +679,7 @@ async function showScoreView() {
     const lib = await loadOSMD();
     if (scoreFor !== forSong) return; // another song was opened meanwhile
     osmd ??= new lib.OpenSheetMusicDisplay($('osmd'), {
-      autoResize: true, backend: 'svg', fingeringPosition: 'auto', drawMeasureNumbers: false, // RH finger numbers above, LH below, as in method books; no bar numbers to mistake for them
-       drawTitle: false, drawComposer: false, drawCredits: false, drawPartNames: false,
+      autoResize: true, backend: 'svg',  drawTitle: false, drawComposer: false, drawCredits: false, drawPartNames: false,
       cursorsOptions: [{ type: 0, color: '#2563eb', alpha: 0.45, follow: true },   // the column on the notes being played
                        { type: 3, color: '#60a5fa', alpha: 0.12, follow: false }], // the current bar, lightly shaded
       onRender: () => placeCursor(), // a re-render (window resized) puts the cursors back at the start
@@ -841,7 +832,7 @@ addEventListener('resize', layout);
 // ---------- updates ----------
 // Compare the files this page runs with the server's copy. Fetching with cache:'reload' also refreshes the
 // browser cache, so the Update button's reload is guaranteed to get the new version.
-const FILES = ['index.html', 'app.js', 'musicxml.js', 'pedal.js', 'score.js', 'fingering.js', 'cursor.js', 'book.js', 'cloud.js', 'firebase-config.js', 'style.css'];
+const FILES = ['index.html', 'app.js', 'musicxml.js', 'pedal.js', 'score.js', 'cursor.js', 'book.js', 'cloud.js', 'firebase-config.js', 'style.css'];
 const snapshot = cache => Promise.all(FILES.map(f => fetch(f, { cache }).then(r => r.text()))).then(t => t.join('\0'));
 const running = snapshot('force-cache');
 async function checkForUpdate() {
