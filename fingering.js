@@ -26,7 +26,10 @@ export function autoFinger(notes, left) {
       for (const n of chords[i]) set(n, Math.round((whitePos(n.midi) - lo) / (hi - lo) * 4));
       p = null; continue;
     }
-    if (p === null || lo < p || hi >= p + 5) {
+    const fits = c => { const [l, h] = span(c); return l >= p && h < p + 5; };
+    // one key past the hand, then straight back: the end finger reaches and the hand stays (Alfred's "reach 5 down to B")
+    const reach = p !== null && lo >= p - 1 && hi < p + 6 && (i + 1 === chords.length || fits(chords[i + 1]));
+    if (!reach && (p === null || lo < p || hi >= p + 5)) {
       for (let j = i + 1; j < chords.length; j++) { // take in the coming chords while they fit in five keys
         const [l, h] = span(chords[j]);
         if (Math.max(hi, h) - Math.min(lo, l) > 4) break;
