@@ -109,17 +109,26 @@
     const jg = `${j.notes.map(n => n.time).join()} ${[...jd.querySelectorAll('measure')].map(m => m.getAttribute('number')).join()}`;
     results.push(jg === '0,4 1,2' ? 'PASS join pages' : `FAIL join pages: got ${jg}`);
 
-    // a later page split into two parts (as Audiveris does): its bass-clef part plays with its own page, not lost
-    // or moved; page 1: C4 at 0; page 2: D4 (part 1, divisions 1) and F3 (part 2, divisions 2) both at 4 s
+    // a later page split into parts (as Audiveris does): each bass-clef part plays with its own page, not lost or moved.
+    // page 1: C4 at 0. page 2: D4 (part 1, divisions 1) at 4 s; part 2 (divisions 2) F3 at 4 s; part 3 has divisions 0
+    // (lengths from <type>, its backup back to the bar start), so G2 and A2 both start at 4 s, and a second bar
+    // part 1 doesn't have, whose B2 comes at 8 s
     const two = new DOMParser().parseFromString(`<score-partwise><part-list><score-part id="P1"><part-name>Piano</part-name></score-part>
-      <score-part id="P2"><part-name>Piano</part-name></score-part></part-list>
+      <score-part id="P2"><part-name>Piano</part-name></score-part><score-part id="P3"><part-name>Piano</part-name></score-part></part-list>
       <part id="P1"><measure number="1"><attributes><divisions>1</divisions></attributes>
         <note><pitch><step>D</step><octave>4</octave></pitch><duration>4</duration></note></measure></part>
       <part id="P2"><measure number="1"><attributes><divisions>2</divisions><clef><sign>F</sign><line>4</line></clef></attributes>
-        <note><pitch><step>F</step><octave>3</octave></pitch><duration>8</duration></note></measure></part></score-partwise>`, 'application/xml');
+        <note><pitch><step>F</step><octave>3</octave></pitch><duration>8</duration></note></measure></part>
+      <part id="P3"><measure number="1"><attributes><divisions>0</divisions><clef><sign>F</sign><line>4</line></clef></attributes>
+        <note><pitch><step>G</step><octave>2</octave></pitch><duration>1</duration><type>whole</type></note>
+        <backup><duration>3</duration></backup>
+        <note><pitch><step>A</step><octave>2</octave></pitch><duration>1</duration><type>whole</type></note></measure>
+        <measure number="2"><note><pitch><step>B</step><octave>2</octave></pitch><duration>1</duration><type>whole</type></note></measure></part>
+      </score-partwise>`, 'application/xml');
     const jp = parseMusicXML(joinScores([pg(1), two]));
     const jt = jp.notes.map(n => `${n.midi}@${n.time}/${n.duration}:${n.track}`).join(' ') + ' ' + jp.tracks.map(t => t.name).join(' | ');
-    results.push(jt === '60@0/4:0 53@4/4:1 62@4/4:0 Piano – right hand | Piano – left hand' ? 'PASS join split pages' : `FAIL join split pages: got ${jt}`);
+    const want = '60@0/4:0 43@4/4:1 45@4/4:1 53@4/4:1 62@4/4:0 47@8/4:1 Piano – right hand | Piano – left hand';
+    results.push(jt === want ? 'PASS join split pages' : `FAIL join split pages: got ${jt}`);
 
     // book: page order, a "(continued)" page joins only the page right before it, notes for a page's 2nd piece
     const pages = [{ name: 'page 012.mxl' }, { name: 'page 011.mxl', title: 'x (continued)' }, { name: 'page 009.mvt2.mxl' },

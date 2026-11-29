@@ -137,8 +137,8 @@ function foldParts(doc) {
     const divs = divsOf(part), twoStaves = !!part.querySelector('staves'), voiceOff = 4 * (j + 1);
     let staff = '1';
     bars(part).forEach((m, i) => {
-      const into = firstBars[i];
-      if (!into) return;
+      const into = firstBars[i] ?? (firstBars[i] = first.appendChild(make('measure'))); // parts can differ in bar count
+      div0[i] ??= div0.at(-1) ?? 1; // a bar added that way keeps the first part's last divisions
       let pos = 0, moved = 0; // where the first part's bar ends, and how far into the moved bar we are (first part's units)
       for (const el of into.children) pos += el.tagName === 'backup' ? -len(el) : advances(el) ? len(el) : 0;
       into.append(make('backup')); into.lastChild.append(make('duration', Math.max(0, pos)));
