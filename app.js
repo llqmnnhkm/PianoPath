@@ -12,7 +12,7 @@ const canvas = $('stage'), ctx = canvas.getContext('2d');
 const LOW = 21, HIGH = 108, LOOKAHEAD = 3, LEAD_IN = 2; // 88 keys; seconds of notes visible; min seconds before the first note
 const WIN = 0.2; // seconds (real time) a key may be early or late and still count as right
 const MIDIS = Array.from({ length: HIGH - LOW + 1 }, (_, i) => LOW + i);
-const COLORS = ['#4ade80', '#60a5fa', '#f472b6', '#facc15', '#a78bfa', '#fb923c', '#2dd4bf', '#f87171'];
+const handColor = t => (song.tracks[t].left ? '#60a5fa' : '#4ade80'); // left hand blue, right hand green
 const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const isBlack = m => [1, 3, 6, 8, 10].includes(m % 12);
 
@@ -104,7 +104,7 @@ function draw() {
     const n = notes[i];
     if (n.time > clock + LOOKAHEAD) break;
     if (n.time + n.duration < clock) continue;
-    const mine = enabled.has(n.track), color = COLORS[n.track % COLORS.length];
+    const mine = enabled.has(n.track), color = handColor(n.track);
     if (mine && n.time <= clock + 0.001) active.set(n.midi, color);
     ctx.globalAlpha = mine ? 1 : 0.3;
     (sheet ? drawSheetNote : drawBar)(n, color, mine);
@@ -124,8 +124,8 @@ function draw() {
   if (sheet) ctx.fillRect(PLAY_X - 1, 0, 2, kbTop); else ctx.fillRect(0, kbTop - 2, W, 2);
   ctx.font = '600 11px system-ui'; ctx.textBaseline = 'bottom';
 
-  // held + expected = green, held but not expected = amber, expected = note color
-  const fill = (m, base) => held.has(m) ? (active.has(m) ? '#22c55e' : '#f59e0b') : active.get(m) || base;
+  // held + expected = dark green, held but not expected = amber, expected = hand color (light green / blue)
+  const fill = (m, base) => held.has(m) ? (active.has(m) ? '#15803d' : '#f59e0b') : active.get(m) || base;
   for (const m of MIDIS) if (!keys[m].black) {
     const k = keys[m];
     ctx.fillStyle = fill(m, '#f4f4f5'); ctx.fillRect(k.x + 0.5, kbTop, k.w - 1, H - kbTop);
@@ -582,7 +582,7 @@ function setSong(name, s, piece) {
   $('title').textContent = name.replace(/\.\w+$/, '');
   $('tracks').replaceChildren('You play:', ...s.tracks.map((t, i) => {
     const label = document.createElement('label');
-    label.innerHTML = `<input type="checkbox" checked><i style="background:${COLORS[i % COLORS.length]}"></i>`;
+    label.innerHTML = `<input type="checkbox" checked><i style="background:${t.left ? '#60a5fa' : '#4ade80'}"></i>`;
     label.append(t.name); // text node: names come from the file
     label.firstChild.onchange = e => { e.target.checked ? enabled.add(i) : enabled.delete(i); e.target.blur(); buildSteps(); };
     return label;

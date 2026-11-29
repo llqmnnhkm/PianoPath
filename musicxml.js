@@ -79,7 +79,7 @@ export function parseMusicXML(doc) {
           else {
             notes.push(note = { midi, time: start * spq, duration: dur * spq, track });
             const finger = el.querySelector(':scope > notations technical fingering')?.textContent.trim();
-            if (finger) note.finger = finger;
+            if (/^[1-5]$/.test(finger)) note.finger = finger; // scans can misread it as 0 or 6
           }
           if (ties.includes('start')) tied.set(key, note); else tied.delete(key);
         }

@@ -32,7 +32,7 @@ export function autoFinger(notes, left) {
         if (Math.max(hi, h) - Math.min(lo, l) > 4) break;
         lo = Math.min(lo, l); hi = Math.max(hi, h);
       }
-      p = Math.floor(Math.min(lo, Math.max(hi - 4, p ?? lo))); // nearest to where the hand was
+      p = Math.floor(Math.min(lo, Math.max(hi - 4, p ?? (left ? hi - 4 : lo)))); // nearest to where the hand was; at first the thumb takes the top (left) or bottom (right) note, like C position
     }
     for (const n of chords[i]) set(n, Math.min(4, Math.floor(whitePos(n.midi) - p)));
   }
