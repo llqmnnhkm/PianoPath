@@ -105,7 +105,7 @@ python -m http.server 8000
 
 Then open http://localhost:8000. Web MIDI works on `localhost` and HTTPS only.
 
-The parser test is at http://localhost:8000/test/test.html and should show fifteen `PASS` lines. Or run `python test/run.py`, which opens that page in headless Edge or Chrome and prints the result (exit code 1 if a test fails). In Claude Code, `.claude/settings.json` runs it after every edit to a `.js` file or the test page.
+The parser test is at http://localhost:8000/test/test.html and should show sixteen `PASS` lines. Or run `python test/run.py`, which opens that page in headless Edge or Chrome and prints the result (exit code 1 if a test fails). In Claude Code, `.claude/settings.json` runs it after every edit to a `.js` file or the test page.
 
 ## Known limits
 

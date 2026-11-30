@@ -9,7 +9,7 @@
   import { newRun, strike, settle } from '../score.js';
   import { cursorStops, stopAt } from '../cursor.js';
   import { syncPlan } from '../cloud.js';
-  import { byPage, groupPieces, notesFor } from '../book.js';
+  import { byPage, groupPieces, notesFor, fillNotes } from '../book.js';
   const expected = JSON.stringify([
     { midi: 48, time: 0, duration: 1.5, track: 1 },
     { midi: 60, time: 0, duration: 0.5, track: 0 },
@@ -138,6 +138,11 @@
     const bp = groupPieces(pages.sort(byPage)).map(ps => ps.map(e => e.name.replace(/page 0*|\.mxl/g, '')).join('+')).join(' ');
     const nf = ['page 054.mxl', 'page 054.mvt2.mxl', 'page 055.mvt2.mxl'].map(n => notesFor({ 54: 'A', '55.2': 'B' }, n) ?? '-').join('');
     results.push(bp === '8 9 9.mvt2 11 12+12.mvt2' && nf === 'A-B' ? 'PASS book pages' : `FAIL book pages: got ${bp} / ${nf}`);
+
+    // notes file: your own tips stay, an empty title is filled, a new hands line replaces the old; nothing new = no save
+    const pg8 = { tips: 'mine', hands: 'old' }, ch = fillNotes(pg8, { title: 'T', tips: 'file', hands: 'new' }), same = fillNotes(pg8, { tips: 'x', hands: 'new' });
+    const fn = `${ch} ${same} ${pg8.title} ${pg8.tips} ${pg8.hands}`;
+    results.push(fn === 'true false T mine new' ? 'PASS notes file' : `FAIL notes file: got ${fn}`);
 
     // score cursor: a repeated bar is followed once; stopAt finds the stop for a time
     const st = cursorStops([0, 0.25, 0.5, 0.75, 0, 0.25, 0.5, 0.75, 1, 1.25], 0.5);

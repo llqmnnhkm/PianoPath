@@ -3,7 +3,7 @@ import { parseMusicXML, unzipMxl, joinScores } from './musicxml.js';
 import { pedalSpans, applyPedal } from './pedal.js';
 import { newRun, strike, settle } from './score.js';
 import { cursorStops, stopAt } from './cursor.js';
-import { bookIdOf, fileOf, pageOf, byPage, groupPieces, notesFor } from './book.js';
+import { bookIdOf, fileOf, pageOf, byPage, groupPieces, notesFor, fillNotes } from './book.js';
 import { startCloud, signedIn, signIn, signOut, cloudPut, cloudDelete, cloudAll, syncPlan } from './cloud.js';
 
 const $ = id => document.getElementById(id);
@@ -524,15 +524,12 @@ $('bookFiles').onchange = async e => {
     if (pic && pic !== p.pic) { p.pic = pic; await keep('book', p).catch(err => alert(`Could not add the picture for ${p.name}: ${err.message}`)); }
   }
   // a .json of page notes, { "12": { "title": …, "tips": …, "hands": … } } by page number, or "12.2" for a page's 2nd piece,
-  // fills titles and tips you haven't written yourself; "hands" (where the hands rest, from the book) always takes the file's
+  // filled in by fillNotes (book.js)
   for (const f of picked.filter(f => /\.json$/i.test(f.name))) {
     let notes;
     try { notes = JSON.parse(await f.text()); } catch (err) { alert(`Could not read ${f.name}: ${err.message}`); continue; }
     for (const p of await bookEntries()) {
-      const n = notesFor(notes, p.name);
-      if (!n || (p.title || !n.title) && (p.tips || !n.tips) && (!n.hands || n.hands === p.hands)) continue; // nothing to fill in
-      p.title ||= n.title; p.tips ||= n.tips; p.hands = n.hands ?? p.hands;
-      await keep('book', p).catch(() => {});
+      if (fillNotes(p, notesFor(notes, p.name))) await keep('book', p).catch(() => {});
     }
   }
   showBook();

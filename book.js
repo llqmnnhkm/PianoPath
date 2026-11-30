@@ -26,3 +26,11 @@ export function groupPieces(entries) {
 
 // The notes-file entry for a page: "12.2" for its second piece; a page's first piece may also use plain "12".
 export const notesFor = (notes, name) => { const [p, k] = pageOf(name); return notes[`${p}.${k}`] ?? (k === 1 ? notes[p] : undefined); };
+
+// A notes-file entry n onto page p: fills a title or tips you haven't written yourself; "hands" (where the hands rest,
+// from the book) always takes the file's. Returns whether p changed, so only changed pages are saved.
+export function fillNotes(p, n) {
+  if (!n || (p.title || !n.title) && (p.tips || !n.tips) && (!n.hands || n.hands === p.hands)) return false;
+  p.title ||= n.title; p.tips ||= n.tips; p.hands = n.hands ?? p.hands;
+  return true;
+}
