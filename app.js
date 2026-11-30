@@ -47,8 +47,9 @@ function drawBar(n, color, mine) {
   const k = keys[n.midi], y = fy(n.time), h = Math.max(n.duration * kbTop / LOOKAHEAD, 4), cx = k.x + k.w / 2;
   ctx.fillStyle = color;
   ctx.beginPath(); ctx.roundRect(k.x + 1, y - h, k.w - 2, h, 4); ctx.fill();
+  if (k.black) { ctx.fillStyle = 'rgba(0, 0, 0, 0.4)'; ctx.fill(); } // a darker shade of the hand's colour: this bar is for a black key
   if (!mine || k.w <= 12 || h <= 16) return;
-  ctx.fillStyle = '#0f1115'; ctx.fillText(NAMES[n.midi % 12], cx, y - 3);
+  ctx.fillStyle = k.black ? '#fff' : '#0f1115'; ctx.fillText(NAMES[n.midi % 12], cx, y - 3);
 }
 
 // Sustain pedal: a grey strip at the left edge (falling view) or a line under the staves (sheet view).
@@ -534,12 +535,18 @@ $('bookFiles').onchange = async e => {
   }
   showBook();
 };
-// Your own title and notes for a book page, in a panel beside the score; saved with the piece (and synced when signed in).
-function showNotes(e) {
+// Your own title and notes for a book page, in a column beside every view; saved with the piece (and synced when signed in).
+// Pictures: the page's own, then those of the pages its notes-file entry names ("pics": [8, 10]), taken from the
+// first piece of each of those pages, so one hand-position picture serves every piece that uses that position.
+async function showNotes(e) {
   $('pageNotes').hidden = !e; // set before the score is drawn, so it is laid out in the width that's left
   $('pageTitle').value = e?.title ?? ''; $('pageTips').value = e?.tips ?? '';
   $('pageHands').hidden = !e?.hands; $('pageHands').textContent = e?.hands ?? '';
-  $('pagePic').hidden = !e?.pic; $('pagePic').src = e?.pic ?? '';
+  $('pagePics').replaceChildren();
+  const pages = e?.pics?.length ? await bookEntries(bookIdOf(e.name)) : [];
+  const picOf = k => pages.find(p => { const [q, i] = pageOf(p.name); return q === k && i === 1; })?.pic;
+  const srcs = new Set([e?.pic, ...(e?.pics ?? []).map(picOf)]); srcs.delete(undefined);
+  if (e && bookPiece === e.name) $('pagePics').append(...[...srcs].map(src => Object.assign(new Image(), { src, alt: 'A picture from your book' })));
 }
 $('pageTitle').onchange = $('pageTips').onchange = async () => {
   const e = bookPiece && await songStore('readonly', s => s.get(bookPiece), 'book');
@@ -825,7 +832,7 @@ addEventListener('keydown', e => {
 });
 addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) openFile(f); });
-addEventListener('resize', layout);
+new ResizeObserver(layout).observe(canvas); // also when the notes column opens or closes, not only the window
 
 // ---------- updates ----------
 // Compare the files this page runs with the server's copy. Fetching with cache:'reload' also refreshes the

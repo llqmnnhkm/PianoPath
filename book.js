@@ -28,9 +28,10 @@ export function groupPieces(entries) {
 export const notesFor = (notes, name) => { const [p, k] = pageOf(name); return notes[`${p}.${k}`] ?? (k === 1 ? notes[p] : undefined); };
 
 // A notes-file entry n onto page p: fills a title or tips you haven't written yourself; "hands" (where the hands rest,
-// from the book) always takes the file's. Returns whether p changed, so only changed pages are saved.
+// from the book) and "pics" (pages whose pictures to show, like [8, 10]) always take the file's.
+// Returns whether p changed, so only changed pages are saved.
 export function fillNotes(p, n) {
-  if (!n || (p.title || !n.title) && (p.tips || !n.tips) && (!n.hands || n.hands === p.hands)) return false;
-  p.title ||= n.title; p.tips ||= n.tips; p.hands = n.hands ?? p.hands;
+  if (!n || !(!p.title && n.title || !p.tips && n.tips || n.hands && n.hands !== p.hands || n.pics && `${n.pics}` !== `${p.pics}`)) return false;
+  p.title ||= n.title; p.tips ||= n.tips; p.hands = n.hands ?? p.hands; p.pics = n.pics ?? p.pics;
   return true;
 }

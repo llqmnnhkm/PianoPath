@@ -141,8 +141,9 @@
 
     // notes file: your own tips stay, an empty title is filled, a new hands line replaces the old; nothing new = no save
     const pg8 = { tips: 'mine', hands: 'old' }, ch = fillNotes(pg8, { title: 'T', tips: 'file', hands: 'new' }), same = fillNotes(pg8, { tips: 'x', hands: 'new' });
-    const fn = `${ch} ${same} ${pg8.title} ${pg8.tips} ${pg8.hands}`;
-    results.push(fn === 'true false T mine new' ? 'PASS notes file' : `FAIL notes file: got ${fn}`);
+    const pc = fillNotes(pg8, { pics: [8, 10] }), pcSame = fillNotes(pg8, { pics: [8, 10] });
+    const fn = `${ch} ${same} ${pg8.title} ${pg8.tips} ${pg8.hands} ${pc} ${pcSame} ${pg8.pics}`;
+    results.push(fn === 'true false T mine new true false 8,10' ? 'PASS notes file' : `FAIL notes file: got ${fn}`);
 
     // score cursor: a repeated bar is followed once; stopAt finds the stop for a time
     const st = cursorStops([0, 0.25, 0.5, 0.75, 0, 0.25, 0.5, 0.75, 1, 1.25], 0.5);
