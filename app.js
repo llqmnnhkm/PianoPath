@@ -284,11 +284,22 @@ const tone = (m, dur, v = 0.8) => beep(440 * 2 ** ((m - 69) / 12), 0.06 * v, dur
 const click = accent => beep(accent ? 1760 : 1320, 0.25, 0.04, 'sine');
 
 let midiAccess, outPicked = false;
+// Works with the current Web MIDI API and the older one the iPhone "Web MIDI Browser" app uses
+const ports = map => {
+  if (!map) return [];
+  if (typeof map === 'function') map = map(); // very old API: access.inputs()
+  if (Array.isArray(map)) return map;
+  if (typeof map.values === 'function') return [...map.values()];
+  const list = [];
+  if (typeof map.forEach === 'function') map.forEach((a, b) => list.push(a && typeof a === 'object' ? a : b));
+  return list;
+};
+const isOn = port => !port.state || port.state === 'connected';
 const offs = new Map(); // midi -> [timer, output] for notes sounding on the piano
 const sent = new Map(); // midi -> when the app last struck it on the piano
 const send = (out, msg) => { try { out.send(msg); return true; } catch { return false; } }; // the cable may have just come out
 function play(m, dur, v = 0.8) {
-  const out = midiAccess?.outputs.get($('out').value);
+  const out = midiAccess && ports(midiAccess.outputs).find(o => o.id === $('out').value);
   if (!out) return tone(m, dur, v);
   const prev = offs.get(m);
   if (prev) { clearTimeout(prev[0]); send(prev[1], [0x80, m, 0]); } // lift the key before striking it again
@@ -624,25 +635,28 @@ async function connectMidi() {
     const access = midiAccess = await navigator.requestMIDIAccess();
     const wire = () => { // re-run on plug/unplug so a piano connected later still works
       const names = [];
-      for (const input of access.inputs.values()) {
+      for (const input of ports(access.inputs)) {
         input.onmidimessage = ({ data: [s, m, v] }) => {
           const type = s & 0xf0;
           // some pianos send the notes the app plays on them back out; don't count those as the player's
           if (type === 0x90 && v > 0) { if (performance.now() - (sent.get(m) ?? -1e9) > 50) noteOn(m); }
           else if (type === 0x80 || type === 0x90) noteOff(m); // many pianos send note-on with velocity 0 as note-off
         };
-        if (input.state === 'connected') names.push(input.name);
+        if (isOn(input)) names.push(input.name);
       }
       status.textContent = names.length ? `🎹 ${names.join(', ')}` : 'No piano found. Plug in the USB cable.';
       // Sound from: the first time a piano appears, play through it (its input and output share a name); then keep the user's pick
-      const sel = $('out'), keep = sel.value, outs = [...access.outputs.values()].filter(o => o.state === 'connected');
+      const sel = $('out'), keep = sel.value, outs = ports(access.outputs).filter(isOn);
       sel.replaceChildren(new Option('Browser', ''), ...outs.map(o => new Option(`🎹 ${o.name}`, o.id)));
       sel.value = outs.some(o => o.id === keep) ? keep : (!outPicked && outs.find(o => names.includes(o.name))?.id) || '';
     };
     access.onstatechange = wire;
     wire();
-  } catch {
-    status.textContent = 'MIDI access was blocked. Allow it in the address bar.';
+  } catch (err) {
+    console.error(err);
+    status.textContent = err && err.name === 'SecurityError'
+      ? 'MIDI access was blocked. Allow it in the address bar.'
+      : `MIDI error: ${err && err.message || err}`;
   }
 }
 
