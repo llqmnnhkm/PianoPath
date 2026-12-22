@@ -289,8 +289,12 @@ const ports = map => {
   if (!map) return [];
   if (typeof map === 'function') map = map(); // very old API: access.inputs()
   if (Array.isArray(map)) return map;
-  if (typeof map.values === 'function') return [...map.values()];
   const list = [];
+  if (typeof map.values === 'function') { // the old API's values() has next() but can't be spread
+    const it = map.values();
+    if (it && typeof it[Symbol.iterator] === 'function') return [...it];
+    if (it && typeof it.next === 'function') { for (let r = it.next(); r && !r.done; r = it.next()) list.push(r.value); return list; }
+  }
   if (typeof map.forEach === 'function') map.forEach((a, b) => list.push(a && typeof a === 'object' ? a : b));
   return list;
 };
