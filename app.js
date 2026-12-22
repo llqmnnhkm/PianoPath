@@ -640,7 +640,7 @@ async function connectMidi() {
     const wire = () => { // re-run on plug/unplug so a piano connected later still works
       const names = [];
       for (const input of ports(access.inputs)) {
-        input.onmidimessage = ({ data: [s, m, v] }) => {
+        input.onmidimessage = ({ data }) => { const s = data[0], m = data[1], v = data[2]; // index, since old API data may not be iterable
           const type = s & 0xf0;
           // some pianos send the notes the app plays on them back out; don't count those as the player's
           if (type === 0x90 && v > 0) { if (performance.now() - (sent.get(m) ?? -1e9) > 50) noteOn(m); }
